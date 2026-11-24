@@ -1,0 +1,8 @@
+# Keeps the pinned commit of each GitHub Action up to date through pull requests.
+# Package dependencies are not listed here: dependencies are updated upstream.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

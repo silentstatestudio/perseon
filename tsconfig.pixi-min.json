@@ -1,0 +1,14 @@
+{
+  // Typechecks the v8 adapter against the oldest PixiJS 8 the peer range admits.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "rootDir": "src",
+    "paths": { "pixi.js": ["./node_modules/pixi-v8-min"] }
+  },
+  "include": ["src/pixi-v8"],
+  "exclude": ["src/pixi-v8/**/*.test.ts"]
+}

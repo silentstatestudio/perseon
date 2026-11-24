@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://perseon.dev/docs/
+    about: Guides and API reference for Perseon Engine.
+  - name: Perseon Particle Studio support
+    url: https://perseon.dev/support/
+    about: Problems with the editor are not handled in this repository.
+  - name: Security
+    url: https://github.com/silentstatestudio/perseon/security/policy
+    about: Report a vulnerability privately by email. Do not open a public issue.

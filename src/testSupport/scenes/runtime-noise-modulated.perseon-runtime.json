@@ -1,0 +1,366 @@
+{
+  "formatVersion": 2,
+  "randomness": {
+    "seed": 20260908
+  },
+  "performance": {
+    "maxUpdateRate": 120,
+    "warmUpMaxTicks": 4000
+  },
+  "externalForces": {
+    "gravity": 140,
+    "damping": 0.35,
+    "wind": {
+      "angle": 0,
+      "magnitude": 40
+    }
+  },
+  "emitters": [
+    {
+      "id": "load",
+      "capacity": {
+        "maxAlive": 10000,
+        "initialPoolSize": 10000,
+        "limitStrategy": "preventNew"
+      },
+      "emission": {
+        "rate": 5000
+      },
+      "initialState": {
+        "simulateTime": 2
+      },
+      "particles": {
+        "id": "dot",
+        "texture": "dot",
+        "lifetime": 2,
+        "blendMode": "add",
+        "kinetics": {
+          "position": {
+            "x": {
+              "base": {
+                "min": -48,
+                "max": 48
+              },
+              "modifiers": [
+                {
+                  "source": {
+                    "type": "modulator",
+                    "modulator": {
+                      "shape": "noise",
+                      "frequency": 1.5,
+                      "amplitude": 6,
+                      "offset": 0,
+                      "phase": 0
+                    }
+                  },
+                  "blend": "add",
+                  "strength": 0.5
+                },
+                {
+                  "source": {
+                    "type": "modulator",
+                    "modulator": {
+                      "shape": "noise",
+                      "timeSource": "lifeProgress",
+                      "frequency": 2,
+                      "amplitude": 4,
+                      "offset": 0,
+                      "phase": 0.25
+                    }
+                  },
+                  "blend": "multiply",
+                  "strength": 0.5
+                }
+              ]
+            },
+            "y": {
+              "base": {
+                "sourceParameterId": "lifeProgress",
+                "transferFunction": {
+                  "points": [
+                    {
+                      "x": 0,
+                      "y": 0
+                    },
+                    {
+                      "x": 1,
+                      "y": -40
+                    }
+                  ],
+                  "segmentBends": [
+                    0
+                  ]
+                }
+              },
+              "modifiers": [
+                {
+                  "source": {
+                    "type": "modulator",
+                    "modulator": {
+                      "shape": "noise",
+                      "frequency": 0.8,
+                      "amplitude": 5,
+                      "offset": 0,
+                      "phase": 0
+                    }
+                  },
+                  "blend": "add",
+                  "strength": 0.5
+                }
+              ]
+            }
+          },
+          "velocity": {
+            "angle": {
+              "base": {
+                "min": 0,
+                "max": 6.283185307179586
+              },
+              "modifiers": [
+                {
+                  "source": {
+                    "type": "modulator",
+                    "modulator": {
+                      "shape": "noise",
+                      "timeSource": "lifeProgress",
+                      "frequency": 1,
+                      "amplitude": 0.4,
+                      "offset": 0,
+                      "phase": 0
+                    }
+                  },
+                  "blend": "add",
+                  "strength": 0.5
+                }
+              ]
+            },
+            "magnitude": {
+              "base": {
+                "sourceParameterId": "lifeProgress",
+                "transferFunction": {
+                  "points": [
+                    {
+                      "x": 0,
+                      "y": 240
+                    },
+                    {
+                      "x": 1,
+                      "y": 60
+                    }
+                  ],
+                  "segmentBends": [
+                    0
+                  ]
+                }
+              },
+              "modifiers": [
+                {
+                  "source": {
+                    "type": "modulator",
+                    "modulator": {
+                      "shape": "noise",
+                      "frequency": 2,
+                      "amplitude": 20,
+                      "offset": 0,
+                      "phase": 0
+                    }
+                  },
+                  "blend": "add",
+                  "strength": 0.5
+                },
+                {
+                  "source": {
+                    "type": "paramRef",
+                    "sourceParameterId": "lifeProgress"
+                  },
+                  "blend": "multiply",
+                  "strength": 0.5
+                }
+              ]
+            }
+          },
+          "maxVelocity": 700
+        },
+        "scale": {
+          "value": {
+            "base": {
+              "sourceParameterId": "lifeProgress",
+              "transferFunction": {
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0.25
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 1
+                  },
+                  {
+                    "x": 1,
+                    "y": 0.1
+                  }
+                ],
+                "segmentBends": [
+                  0,
+                  0
+                ]
+              }
+            },
+            "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "frequency": 3,
+                    "amplitude": 0.1,
+                    "offset": 0,
+                    "phase": 0
+                  }
+                },
+                "blend": "add",
+                "strength": 0.5
+              },
+              {
+                "source": {
+                  "type": "paramRef",
+                  "sourceParameterId": "lifeProgress"
+                },
+                "blend": "multiply",
+                "strength": 0.5
+              }
+            ]
+          }
+        },
+        "rotation": {
+          "value": {
+            "base": {
+              "sourceParameterId": "lifeProgress",
+              "transferFunction": {
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 6.283185307179586
+                  }
+                ],
+                "segmentBends": [
+                  0
+                ]
+              }
+            },
+            "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "timeSource": "lifeProgress",
+                    "frequency": 1,
+                    "amplitude": 0.3,
+                    "offset": 0,
+                    "phase": 0.25
+                  }
+                },
+                "blend": "add",
+                "strength": 0.5
+              }
+            ]
+          },
+          "velocity": {
+            "base": {
+              "min": -2.5,
+              "max": 2.5
+            },
+            "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "frequency": 0.5,
+                    "amplitude": 0.5,
+                    "offset": 0,
+                    "phase": 0
+                  }
+                },
+                "blend": "add",
+                "strength": 0.5
+              }
+            ]
+          }
+        },
+        "alpha": {
+          "value": {
+            "base": {
+              "sourceParameterId": "lifeProgress",
+              "transferFunction": {
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0
+                  },
+                  {
+                    "x": 0.15,
+                    "y": 1
+                  },
+                  {
+                    "x": 1,
+                    "y": 0
+                  }
+                ],
+                "segmentBends": [
+                  0,
+                  0
+                ]
+              }
+            },
+            "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "frequency": 4,
+                    "amplitude": 0.1,
+                    "offset": 0,
+                    "phase": 0.25
+                  }
+                },
+                "blend": "add",
+                "strength": 0.5
+              }
+            ]
+          }
+        },
+        "color": {
+          "value": {
+            "sourceParameterId": "lifeProgress",
+            "stops": [
+              [
+                0,
+                16773828
+              ],
+              [
+                0.45,
+                16749624
+              ],
+              [
+                1,
+                5909462
+              ]
+            ]
+          }
+        },
+        "externalForces": {
+          "gravityFactor": 1,
+          "dampingFactor": 1,
+          "windFactor": 1
+        }
+      }
+    }
+  ]
+}

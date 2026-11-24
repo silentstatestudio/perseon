@@ -1,0 +1,6 @@
+export { Rectangle } from './Rectangle'
+export { Circle } from './Circle'
+export { Polygon } from './Polygon'
+export { Ring } from './Ring'
+export { Capsule } from './Capsule'
+export { shapeFromArea } from './shapeFromArea'

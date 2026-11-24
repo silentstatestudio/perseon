@@ -1,0 +1,120 @@
+# Runs the same checks a contributor runs locally (see CONTRIBUTING.md) on every pull
+# request and on every push to main.
+name: CI
+
+on:
+  # Not pull_request_target: that event runs with the base repository's secrets and a
+  # write token, which must never meet code from a fork. This workflow has neither.
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to the same pull request replaces the run in progress; runs on main finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only, and no secrets are used anywhere in this file.
+permissions:
+  contents: read
+
+# bash runs with -eo pipefail, so a failure inside a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Node 22 is the minimum for working on the code; the second entry is newer. Keep 26 in the matrix:
+        # it is the version the allocation tests are calibrated for (on other versions they are skipped).
+        node: [22, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version of pnpm comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm format:check
+      - run: pnpm build
+      - run: pnpm test
+      # Reads dist/, so it has to come after the build.
+      - run: pnpm test:dist
+      - run: pnpm test:consumer
+
+      # One build is enough for the job below, which checks the build on older Node.
+      - name: Keep the build for the Node floor check
+        if: matrix.node == 22
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: |
+            dist
+            package.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # The package promises Node 18 or later ("engines"), while the code is worked on with
+  # Node 22 or later. This loads the built package on the older versions, with no
+  # dependencies installed and no pnpm.
+  node-floor:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: package-under-test
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      # Every entry point of "exports" except the Pixi adapters, which import pixi.js
+      # (an optional peer dependency that is not installed here). Each one is loaded
+      # both as CommonJS (require) and as an ES module (import).
+      - name: Load the package entry points
+        working-directory: package-under-test
+        run: |
+          node --version
+          cat > load-entries.cjs <<'SCRIPT'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { pathToFileURL } = require('node:url');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          (async () => {
+            let loaded = 0;
+            for (const [key, target] of Object.entries(pkg.exports)) {
+              if (key === './package.json' || key.includes('pixi')) continue;
+              const cjs = require(path.resolve(target.require.default));
+              const esm = await import(pathToFileURL(path.resolve(target.import.default)).href);
+              console.log(key, 'require:', Object.keys(cjs).length, 'exports; import:', Object.keys(esm).length, 'exports');
+              loaded += 1;
+            }
+            if (loaded < 4) throw new Error('expected at least 4 entry points, loaded ' + loaded);
+          })().catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+          SCRIPT
+          node load-entries.cjs

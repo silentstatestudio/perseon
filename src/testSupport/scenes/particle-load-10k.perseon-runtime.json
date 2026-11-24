@@ -1,0 +1,144 @@
+{
+  "formatVersion": 2,
+  "randomness": {
+    "seed": 20260908
+  },
+  "performance": {
+    "maxUpdateRate": 120,
+    "warmUpMaxTicks": 4000
+  },
+  "externalForces": {
+    "gravity": 140,
+    "damping": 0.35,
+    "wind": {
+      "angle": 0,
+      "magnitude": 40
+    }
+  },
+  "emitters": [
+    {
+      "id": "load",
+      "capacity": {
+        "maxAlive": 10000,
+        "initialPoolSize": 10000,
+        "limitStrategy": "preventNew"
+      },
+      "emission": {
+        "rate": 5000
+      },
+      "initialState": {
+        "simulateTime": 2
+      },
+      "particles": {
+        "id": "dot",
+        "texture": "dot",
+        "lifetime": 2,
+        "blendMode": "add",
+        "kinetics": {
+          "position": {
+            "center": {
+              "x": 0,
+              "y": 0
+            },
+            "radius": 48
+          },
+          "velocity": {
+            "angle": {
+              "min": 0,
+              "max": 6.283185307179586
+            },
+            "magnitude": {
+              "min": 60,
+              "max": 240
+            }
+          },
+          "maxVelocity": 700
+        },
+        "scale": {
+          "value": {
+            "sourceParameterId": "lifeProgress",
+            "transferFunction": {
+              "points": [
+                {
+                  "x": 0,
+                  "y": 0.25
+                },
+                {
+                  "x": 0.25,
+                  "y": 1
+                },
+                {
+                  "x": 1,
+                  "y": 0.1
+                }
+              ],
+              "segmentBends": [
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "min": 0,
+            "max": 6.283185307179586
+          },
+          "velocity": {
+            "min": -2.5,
+            "max": 2.5
+          }
+        },
+        "alpha": {
+          "value": {
+            "sourceParameterId": "lifeProgress",
+            "transferFunction": {
+              "points": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 0.15,
+                  "y": 1
+                },
+                {
+                  "x": 1,
+                  "y": 0
+                }
+              ],
+              "segmentBends": [
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "color": {
+          "value": {
+            "sourceParameterId": "lifeProgress",
+            "stops": [
+              [
+                0,
+                16773828
+              ],
+              [
+                0.45,
+                16749624
+              ],
+              [
+                1,
+                5909462
+              ]
+            ]
+          }
+        },
+        "externalForces": {
+          "gravityFactor": 1,
+          "dampingFactor": 1,
+          "windFactor": 1
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+    "name": "@silentstatestudio/perseon",
+    "version": "0.1.1",
+    "description": "Perseon Engine: a renderer-agnostic particle engine with PixiJS v7 and v8 adapters",
+    "author": "Silent State Studio",
+    "keywords": [
+        "particles",
+        "particle-system",
+        "particle-engine",
+        "pixi",
+        "pixijs",
+        "vfx",
+        "game",
+        "renderer-agnostic",
+        "typescript"
+    ],
+    "engines": {
+        "node": ">=18"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "license": "SEE LICENSE IN LICENSE.md",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/silentstatestudio/perseon.git"
+    },
+    "bugs": {
+        "url": "https://github.com/silentstatestudio/perseon/issues"
+    },
+    "homepage": "https://perseon.dev",
+    "packageManager": "pnpm@12.17.0",
+    "type": "module",
+    "sideEffects": false,
+    "main": "./dist/index.cjs",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "import": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "types": "./dist/index.d.cts",
+                "default": "./dist/index.cjs"
+            }
+        },
+        "./core": {
+            "import": {
+                "types": "./dist/core/index.d.ts",
+                "default": "./dist/core/index.js"
+            },
+            "require": {
+                "types": "./dist/core/index.d.cts",
+                "default": "./dist/core/index.cjs"
+            }
+        },
+        "./pixi-v8": {
+            "import": {
+                "types": "./dist/pixi-v8/index.d.ts",
+                "default": "./dist/pixi-v8/index.js"
+            },
+            "require": {
+                "types": "./dist/pixi-v8/index.d.cts",
+                "default": "./dist/pixi-v8/index.cjs"
+            }
+        },
+        "./pixi-v7": {
+            "import": {
+                "types": "./dist/pixi-v7/index.d.ts",
+                "default": "./dist/pixi-v7/index.js"
+            },
+            "require": {
+                "types": "./dist/pixi-v7/index.d.cts",
+                "default": "./dist/pixi-v7/index.cjs"
+            }
+        },
+        "./authoring": {
+            "import": {
+                "types": "./dist/authoring/index.d.ts",
+                "default": "./dist/authoring/index.js"
+            },
+            "require": {
+                "types": "./dist/authoring/index.d.cts",
+                "default": "./dist/authoring/index.cjs"
+            }
+        },
+        "./testing": {
+            "import": {
+                "types": "./dist/testing/index.d.ts",
+                "default": "./dist/testing/index.js"
+            },
+            "require": {
+                "types": "./dist/testing/index.d.cts",
+                "default": "./dist/testing/index.cjs"
+            }
+        },
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist",
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE.md"
+    ],
+    "scripts": {
+        "clean": "rimraf dist",
+        "build": "tsup --config tsup.config.ts",
+        "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.pixi-min.json",
+        "prepack": "npm run build",
+        "test": "vitest run",
+        "test:dist": "vitest run src/packaging/dist",
+        "test:coverage": "vitest run --coverage --coverage.include=src/**/*.ts --coverage.exclude=**/*.test.ts --coverage.exclude=src/characterization/** --coverage.exclude=src/bench/** --coverage.exclude=src/testSupport/** --coverage.exclude=src/acceptance/** --coverage.exclude=src/packaging/**",
+        "test:consumer": "tsc -p consumer/tsconfig.json && tsc -p consumer/tsconfig.v7.json",
+        "lint": "eslint .",
+        "lint:fix": "eslint . --fix",
+        "format": "prettier --write \"src/**/*.ts\"",
+        "format:check": "prettier --check \"src/**/*.ts\""
+    },
+    "peerDependencies": {
+        "pixi.js": "^7.0.0 || ^8.5.2"
+    },
+    "peerDependenciesMeta": {
+        "pixi.js": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@types/node": "^24.13.3",
+        "@vitest/coverage-v8": "^2.1.9",
+        "eslint": "^10.8.0",
+        "eslint-config-prettier": "^10.1.8",
+        "pixi-v7": "npm:pixi.js@^7.4.3",
+        "pixi-v8-min": "npm:pixi.js@8.5.2",
+        "pixi.js": "^8.14.3",
+        "prettier": "^3.9.6",
+        "rimraf": "^6.0.1",
+        "tsup": "^8.3.5",
+        "typescript": "^5.6.3",
+        "typescript-eslint": "^8.65.0",
+        "vitest": "^2.1.8"
+    }
+}

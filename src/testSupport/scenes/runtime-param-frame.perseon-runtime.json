@@ -1,0 +1,88 @@
+{
+  "formatVersion": 2,
+  "randomness": {
+    "seed": 20260908
+  },
+  "localParameters": [
+    {
+      "id": "intensity",
+      "type": "continuous",
+      "label": "intensity",
+      "domain": {
+        "min": 0,
+        "max": 1
+      },
+      "value": 0.5,
+      "sampleScope": "playback"
+    }
+  ],
+  "emitters": [
+    {
+      "id": "glow",
+      "capacity": {
+        "maxAlive": 100,
+        "initialPoolSize": 100
+      },
+      "emission": {
+        "rate": 20
+      },
+      "initialState": {
+        "simulateTime": 2
+      },
+      "particles": {
+        "id": "dot",
+        "texture": "dot",
+        "lifetime": 5,
+        "kinetics": {
+          "velocity": {
+            "angle": {
+              "min": 0,
+              "max": 6.283185307179586
+            },
+            "magnitude": 30
+          }
+        },
+        "scale": {
+          "value": {
+            "sourceParameterId": "intensity",
+            "transferFunction": {
+              "points": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 1,
+                  "y": 2
+                }
+              ],
+              "segmentBends": [
+                0
+              ]
+            }
+          }
+        },
+        "alpha": {
+          "value": {
+            "sourceParameterId": "intensity",
+            "transferFunction": {
+              "points": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 1,
+                  "y": 1
+                }
+              ],
+              "segmentBends": [
+                0
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

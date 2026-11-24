@@ -1,0 +1,15 @@
+# The repo is LF everywhere (.editorconfig says so, and Prettier checks it).
+# Without this, a Windows checkout with core.autocrlf=true turns every text file
+# into CRLF and format:check fails on files nobody touched.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary

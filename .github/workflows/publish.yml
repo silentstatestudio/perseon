@@ -1,0 +1,202 @@
+# Publishes the package to npm. It only runs when a maintainer presses "Run workflow" on
+# main and types the version.
+#
+# Two jobs, so that the code of this repository and its dependencies never run next to
+# the credentials that publish:
+#   build    checks and packs the package once. No id-token, no environment.
+#   publish  waits for the "npm" environment to be approved, then publishes that same
+#            tarball. It has the id-token and checks out nothing, installs nothing and
+#            runs nothing from the repository.
+#
+# Authentication is npm trusted publishing (OIDC): no npm token is stored anywhere. On
+# npmjs.com the package's settings name this repository, the file "publish.yml" and the
+# environment "npm" as the trusted publisher. With trusted publishing from a public
+# repository, npm adds the provenance statement by itself, so there is no --provenance.
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish; must equal "version" in package.json
+        type: string
+        required: true
+
+# One publish at a time, and never cancelled half-way.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+# bash runs with -eo pipefail, so a failure inside a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      dist-tag: ${{ steps.check.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No dependency cache: nothing written by a pull request may reach a publish.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check the version
+        id: check
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The requested version is not like 1.2.3 or 1.2.3-beta.1."
+            exit 1
+          fi
+          PKG_NAME=$(node -p "require('./package.json').name")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$REQUESTED_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Asked to publish $REQUESTED_VERSION but package.json says $PKG_VERSION."
+            exit 1
+          fi
+          # "Not on npm" (E404) is the only answer that lets this go on. Any other
+          # failure (network, authorization, registry down) stops here.
+          if FOUND=$(npm view "$PKG_NAME@$PKG_VERSION" version 2> "$RUNNER_TEMP/npm-view.err"); then
+            if [ -n "$FOUND" ]; then
+              echo "::error::$PKG_NAME@$PKG_VERSION is already on npm. Bump the version first."
+              exit 1
+            fi
+          elif grep -q "E404" "$RUNNER_TEMP/npm-view.err"; then
+            echo "$PKG_NAME@$PKG_VERSION is not on npm yet."
+          else
+            cat "$RUNNER_TEMP/npm-view.err"
+            echo "::error::Could not tell whether $PKG_NAME@$PKG_VERSION is on npm."
+            exit 1
+          fi
+          # A version with a hyphen is a pre-release and must not become "latest".
+          if [[ "$PKG_VERSION" == *-* ]]; then DIST_TAG=next; else DIST_TAG=latest; fi
+          echo "dist-tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+          echo "Will publish $PKG_NAME@$PKG_VERSION with the dist-tag $DIST_TAG."
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm format:check
+      - run: pnpm build
+      - run: pnpm test
+      # Reads dist/, so it has to come after the build.
+      - run: pnpm test:dist
+      - run: pnpm test:consumer
+
+      # Packed once. --ignore-scripts skips "prepack", which would rebuild dist/: the
+      # tarball must hold the same dist/ that test:dist just checked.
+      - name: Pack
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/pack" > "$RUNNER_TEMP/pack.json"
+          node -e "
+            const fs = require('fs');
+            const [p] = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+            const tick = String.fromCharCode(96);
+            const lines = [
+              '### Tarball to be published',
+              '',
+              '- file: ' + tick + p.filename + tick,
+              '- integrity: ' + tick + p.integrity + tick,
+              '- shasum: ' + tick + p.shasum + tick,
+              '- files (' + p.files.length + '):',
+              ...p.files.map((f) => '  - ' + tick + f.path + tick),
+              '',
+            ];
+            const text = lines.join('\n');
+            console.log(text);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'tarball=' + p.filename + '\nintegrity=' + p.integrity + '\n');
+          " "$RUNNER_TEMP/pack.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-tarball
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The maintainers approve here, after reading the tarball listing in the summary of
+    # the build job.
+    environment: npm
+    # Only the id-token. Downloading an artifact of this same run needs no token scope.
+    permissions:
+      id-token: write
+    env:
+      TARBALL_NAME: ${{ needs.build.outputs.tarball }}
+      EXPECTED_INTEGRITY: ${{ needs.build.outputs.integrity }}
+      DIST_TAG: ${{ needs.build.outputs.dist-tag }}
+      REQUESTED_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Only from main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Publishing is only allowed from main; this run is on $GITHUB_REF."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-tarball
+          path: ${{ runner.temp }}/pack
+
+      # Trusted publishing needs Node 22.14 or later and npm 11.5.1 or later.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check npm and the tarball
+        run: |
+          echo "npm $(npm --version), node $(node --version)"
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a<11||(a===11&&(b<5||(b===5&&c<1)))) { console.error('::error::npm 11.5.1 or later is required for trusted publishing'); process.exit(1); }" "$(npm --version)"
+          TGZ="$RUNNER_TEMP/pack/$TARBALL_NAME"
+          if [ ! -f "$TGZ" ]; then
+            echo "::error::The tarball $TARBALL_NAME was not in the downloaded artifact."
+            exit 1
+          fi
+          ACTUAL_INTEGRITY="sha512-$(openssl dgst -sha512 -binary "$TGZ" | base64 -w0)"
+          if [ "$ACTUAL_INTEGRITY" != "$EXPECTED_INTEGRITY" ]; then
+            echo "::error::The tarball changed after it was built: $ACTUAL_INTEGRITY is not $EXPECTED_INTEGRITY."
+            exit 1
+          fi
+          INSIDE=$(tar -xzOf "$TGZ" package/package.json)
+          INSIDE_NAME=$(node -p "JSON.parse(process.argv[1]).name" "$INSIDE")
+          INSIDE_VERSION=$(node -p "JSON.parse(process.argv[1]).version" "$INSIDE")
+          if [ "$INSIDE_NAME" != "@silentstatestudio/perseon" ] || [ "$INSIDE_VERSION" != "$REQUESTED_VERSION" ]; then
+            echo "::error::The tarball holds $INSIDE_NAME@$INSIDE_VERSION, not @silentstatestudio/perseon@$REQUESTED_VERSION."
+            exit 1
+          fi
+          echo "$INSIDE_NAME@$INSIDE_VERSION, $ACTUAL_INTEGRITY"
+
+      # Publishes the file packed by the build job. It does not pack again, and
+      # --ignore-scripts keeps any lifecycle script in it from running.
+      - name: Publish
+        run: npm publish "$RUNNER_TEMP/pack/$TARBALL_NAME" --access public --tag "$DIST_TAG" --ignore-scripts

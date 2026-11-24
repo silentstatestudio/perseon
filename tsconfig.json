@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    // `verbatimModuleSyntax` and the two `noUnused` flags are enforced here so the source stays
+    // consumable by a host that typechecks it directly with a stricter config: dead code must surface
+    // here, where it is written, and not turn into build errors in another workspace.
+    // (`erasableSyntaxOnly` is left out on purpose: it is about syntax a transpiler can strip, not
+    // about this package's consumability.)
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src"]
+}

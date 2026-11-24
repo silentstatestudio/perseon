@@ -1,0 +1,22 @@
+# Supply-chain settings for pnpm. This repository is a single package.
+
+# Supply chain. pnpm runs no install script of a dependency that is not listed here as true.
+# esbuild (through Vite and tsup) checks its native binary; fsevents is the macOS file watcher.
+allowBuilds:
+  esbuild: true
+  fsevents: true
+# An install fails, instead of skipping it with a notice, when a dependency with a build script
+# is not listed above: a new one has to be reviewed and added on purpose.
+strictDepBuilds: true
+# No version published less than 7 days ago (in minutes). A poisoned release is usually found and
+# pulled within hours. An urgent fix goes in minimumReleaseAgeExclude with its exact version.
+minimumReleaseAge: 10080
+# A version published with weaker provenance than an earlier one of the same package is refused.
+trustPolicy: no-downgrade
+# Reviewed exceptions, each at its exact version:
+# - chokidar@4.0.3 (through tsup): published 2024-12-18 by its maintainer (paulmillr) by hand,
+#   without the provenance 4.0.0 and 4.0.1 had. Not a takeover.
+trustPolicyExclude:
+  - chokidar@4.0.3
+# Transitive dependencies only from the registry, never from git or a URL.
+blockExoticSubdeps: true

@@ -1,0 +1,14 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "strict": true,
+        "skipLibCheck": false,
+        "noEmit": true,
+        "types": [],
+        "paths": { "pixi.js": ["../node_modules/pixi-v7"] }
+    },
+    "files": ["consumer.v7.ts"]
+}

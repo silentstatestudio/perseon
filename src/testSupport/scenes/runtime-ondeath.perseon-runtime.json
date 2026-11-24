@@ -1,0 +1,97 @@
+{
+  "formatVersion": 2,
+  "randomness": {
+    "seed": 20260908
+  },
+  "performance": {
+    "maxUpdateRate": 120,
+    "warmUpMaxTicks": 4000
+  },
+  "externalForces": {
+    "gravity": 140,
+    "damping": 0.35,
+    "wind": {
+      "angle": 0,
+      "magnitude": 40
+    }
+  },
+  "events": [
+    "gone"
+  ],
+  "emitters": [
+    {
+      "id": "load",
+      "capacity": {
+        "maxAlive": 10000,
+        "initialPoolSize": 10000,
+        "limitStrategy": "preventNew"
+      },
+      "emission": {
+        "rate": 5000
+      },
+      "initialState": {
+        "simulateTime": 2
+      },
+      "particles": {
+        "id": "dot",
+        "texture": "dot",
+        "lifetime": 2,
+        "kinetics": {
+          "position": {
+            "center": {
+              "x": 0,
+              "y": 0
+            },
+            "radius": 48
+          },
+          "velocity": {
+            "angle": {
+              "min": 0,
+              "max": 6.283185307179586
+            },
+            "magnitude": {
+              "min": 60,
+              "max": 240
+            }
+          },
+          "maxVelocity": 700
+        },
+        "alpha": {
+          "value": {
+            "sourceParameterId": "lifeProgress",
+            "transferFunction": {
+              "points": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 0.15,
+                  "y": 1
+                },
+                {
+                  "x": 1,
+                  "y": 0
+                }
+              ],
+              "segmentBends": [
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "events": {
+          "gone": {
+            "particleTrigger": "onDeath"
+          }
+        },
+        "externalForces": {
+          "gravityFactor": 1,
+          "dampingFactor": 1,
+          "windFactor": 1
+        }
+      }
+    }
+  ]
+}

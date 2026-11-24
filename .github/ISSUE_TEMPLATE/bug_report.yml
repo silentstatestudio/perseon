@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in Perseon Engine does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for Perseon Engine. Problems with Perseon Particle Studio go to https://perseon.dev/support/. Security problems must not be reported here: see the [security policy](https://github.com/silentstatestudio/perseon/security/policy).
+  - type: input
+    id: perseon-version
+    attributes:
+      label: Perseon version
+      description: The version of `@silentstatestudio/perseon` you use.
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: pixi-version
+    attributes:
+      label: PixiJS version
+      options:
+        - PixiJS v8
+        - PixiJS v7
+        - No PixiJS
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser or environment
+      description: Browser and version, or the runtime if it is not a browser, and the operating system.
+      placeholder: "Chrome 130 on Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happens
+    attributes:
+      label: What happens
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: The smallest config or code that shows the problem.
+      render: ts
+    validations:
+      required: true
+  - type: checkboxes
+    id: engine
+    attributes:
+      label: Scope
+      options:
+        - label: This is a problem of Perseon Engine, not of Perseon Particle Studio.
+          required: true

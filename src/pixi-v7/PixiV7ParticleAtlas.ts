@@ -1,0 +1,387 @@
+import { Assets, Spritesheet } from 'pixi.js'
+import type { Texture } from 'pixi.js'
+
+/**
+ * The atlas `.json` `load` accepts, written out here because Pixi 7 names it
+ * `ISpritesheetData` and Pixi 8 `SpritesheetData`: importing either name would
+ * break the declarations for the other major. Structurally the same as both.
+ */
+export interface PixiV7SpritesheetData {
+    /**
+     * The frames of the atlas, keyed by frame id: the ids a scene's `texture.source` names.
+     * Each entry is laid out as in Pixi's spritesheet JSON. `frame` is the frame's rectangle
+     * in the sheet image, with `x`, `y`, `w` and `h` in pixels. `sourceSize` is the sprite's
+     * size before trimming and `spriteSourceSize` the rectangle the frame occupies inside it.
+     * `trimmed` and `rotated` say whether the frame was trimmed or rotated when packed.
+     * `anchor` is the frame's default anchor (particles use their own anchor instead) and
+     * `borders` its 9-slice borders (`left`, `top`, `right`, `bottom`).
+     */
+    frames: Record<
+        string,
+        {
+            frame: { x: number; y: number; w: number; h: number }
+            trimmed?: boolean
+            rotated?: boolean
+            sourceSize?: { w: number; h: number }
+            spriteSourceSize?: { x: number; y: number; w?: number; h?: number }
+            anchor?: { x: number; y: number }
+            borders?: { left: number; top: number; right: number; bottom: number }
+        }
+    >
+    /** Named animations: each name maps to the ordered list of frame ids that make it up. */
+    animations?: Record<string, string[]>
+    /**
+     * Metadata about the sheet and its image, as in Pixi's spritesheet format. Only `scale`
+     * is required.
+     */
+    meta: {
+        /** Name of the tool that packed the sheet. */
+        app?: string
+        /** Pixel format of the sheet image, as the packing tool reports it. */
+        format?: string
+        /** Named frame ranges, each with a first (`from`) and last (`to`) frame number and a `direction`. */
+        frameTags?: { from: number; name: string; to: number; direction: string }[]
+        /** File name or URL of the sheet image. `load` does not read it: the image is its own argument. */
+        image?: string
+        /** Layer information from the packing tool: a name, blend mode and opacity per layer. */
+        layers?: { blendMode: string; name: string; opacity: number }[]
+        /** Resolution of the sheet image, as a number or a numeric string. Pixi reads it with `parseFloat`. */
+        scale: number | string
+        /** Size of the sheet image in pixels. */
+        size?: { w: number; h: number }
+        /**
+         * Named slices defined in the packing tool, each with a `color` and a list of `keys`;
+         * each key has a `frame` number and a `bounds` rectangle (`x`, `y`, `w`, `h`).
+         */
+        slices?: {
+            color: string
+            name: string
+            keys: { frame: number; bounds: { x: number; y: number; w: number; h: number } }[]
+        }[]
+        /** Other sheets of the same multi-pack set. `load` does not follow them; load each sheet into its own atlas. */
+        related_multi_packs?: string[]
+        /** Version of the packing tool or format that wrote the sheet. */
+        version?: string
+    }
+}
+
+/** Key the atlas is registered under in `Assets.cache` when none is given. */
+export const PARTICLE_ATLAS_CACHE_KEY = 'perseon:particle-atlas'
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/**
+ * How many times atlases hold each URL they took from `Assets`: the published
+ * atlas, plus every load still in flight.
+ *
+ * A count rather than a flag, because two loads can name the **same** URL — a
+ * host re-picking a file, or reloading after an edit to the `.json`. Pixi hands
+ * both of them the same texture and `Assets.unload` is absolute, so the one that
+ * loses the race would otherwise destroy the base image the winner is about to
+ * publish its frames from. It is shared by every atlas because the same goes for
+ * two atlases built on one image: the first one destroyed must not unload what
+ * the other still draws from.
+ *
+ * A URL missing here was never taken by an atlas. When `Assets` already had it
+ * before a load, it belongs to the host and is never unloaded.
+ */
+const urlHolders = new Map<string, number>()
+
+/**
+ * Every frame texture any atlas has published. It is what tells an entry of
+ * `Assets.cache` that came from an atlas — which a later atlas may take over,
+ * as a scene that moves a frame from one sheet to another does — from one the
+ * host put there, which is never touched. Weak, so a destroyed texture goes.
+ */
+const published = new WeakSet<object>()
+
+/**
+ * URLs being handed to `Assets.unload` right now, until it settles. The entry
+ * stays cached meanwhile and its texture is about to be destroyed, so a load of
+ * the same URL has to wait: it would otherwise take the entry for the host's,
+ * or draw from a texture that is going away.
+ */
+const unloading = new Map<string, Promise<void>>()
+
+/**
+ * Host-side loader for the atlas a scene's texture ids point at — the v7 half of
+ * `PixiV8ParticleAtlas`, with the same API and the same ownership rules.
+ *
+ * A serialized scene carries texture **ids**, not images: every
+ * `texture.source` names a frame the host is expected to have registered
+ * beforehand, which is what lets one atlas serve every particle in the scene
+ * instead of embedding the same image once per use. This class is the other
+ * half of that contract — give it the `.png` + `.json` pair that Perseon
+ * Particle Studio exports, or any Pixi spritesheet, and the ids in the scene
+ * file resolve.
+ *
+ * `Spritesheet.parse()` also adds every frame to Pixi's global texture cache,
+ * which `Texture.from` reads; what `textureFromSource` reads is `Assets.cache`, so
+ * registering the sheet there is what publishes the frames.
+ *
+ * Ownership is explicit, because getting it wrong corrupts Pixi's own cache:
+ * an image handed in as a `Texture` belongs to the caller, and one loaded here
+ * from a URL is released through `Assets.unload` rather than destroyed behind
+ * Assets' back (which would leave a dead entry for the next load of that URL).
+ * An image `Assets` already held before the load stays the host's and is never
+ * unloaded; one this class took is unloaded once no atlas holds it any more.
+ *
+ * Frame ids are global: each one becomes an unprefixed key in `Assets.cache`.
+ * Loading throws, before publishing anything, when an id is already cached by
+ * something no atlas published, so a host's own entries are never overwritten
+ * or deleted. Between atlases the last one to publish an id wins it, and
+ * destroying an atlas gives back only the ids it still owns. Each atlas needs
+ * its own `cacheKey`: loading throws when the key already holds an entry that
+ * is not this atlas's own sheet.
+ *
+ * Note on URLs: pass an `http(s):` or `data:` URL. Pixi's texture loader
+ * recognizes neither the extension nor the MIME type of a `blob:` URL, so an
+ * object URL must be read into a data URL (or a `Texture`) first.
+ */
+export class PixiV7ParticleAtlas {
+    /** The key the spritesheet is published under in `Assets.cache`. */
+    protected _cacheKey: string
+    /** The sheet published by the last successful `load`; cleared by `destroy`. */
+    protected _spritesheet?: Spritesheet
+    /** URL this instance acquired through `Assets`, so it releases exactly what it took. */
+    protected _loadedImageUrl?: string
+    /**
+     * Generation counter. A host can call `load` again before the previous one
+     * settles (a user picking files quickly); without this the loser would
+     * publish its sheet over the winner's and leak the winner's.
+     */
+    protected _loadToken = 0
+
+    /**
+     * Creates an empty atlas; nothing is published until `load`.
+     *
+     * @param cacheKey - The key the spritesheet is registered under in `Assets.cache`; give distinct keys to atlases that coexist.
+     */
+    constructor(cacheKey: string = PARTICLE_ATLAS_CACHE_KEY) {
+        this._cacheKey = cacheKey
+    }
+
+    /** The spritesheet published by the last successful `load`, or `undefined` before one or after `destroy`. */
+    public get spritesheet(): Spritesheet | undefined {
+        return this._spritesheet
+    }
+
+    /**
+     * Frame ids of this atlas's sheet — the values a scene's `texture.source` may
+     * name. Another atlas may have published the same id since, and wins it.
+     */
+    public get frameIds(): string[] {
+        return Object.keys(this._spritesheet?.textures ?? {})
+    }
+
+    /** Whether `frameId` is one of this atlas's frames (a later atlas may have published the same id since). */
+    public hasFrame(frameId: string): boolean {
+        return this._spritesheet?.textures[frameId] !== undefined
+    }
+
+    /**
+     * Load an atlas and publish its frames. Replaces whatever this instance had
+     * loaded before, so a host can swap atlases as the user picks new files.
+     *
+     * @returns The parsed spritesheet. When a later `load` or `destroy` superseded
+     * this call before it finished, nothing was published and the sheet returned
+     * is one that never was and is already destroyed.
+     * @throws When the data lacks `frames` or `meta`; when a frame id is already
+     * cached by something no atlas published; or when this atlas's `cacheKey`
+     * already holds an entry that is not its own sheet. Nothing is published, the
+     * previous atlas stays loaded, and the image taken for this call is released.
+     */
+    public async load(image: string | Texture, data: PixiV7SpritesheetData): Promise<Spritesheet> {
+        const token = ++this._loadToken
+
+        // The previous atlas is kept live until the new one is ready. Releasing
+        // it first would leave every id unresolvable for the duration of the
+        // load, and would throw the old frames away for good if the new atlas
+        // turned out to be unreadable.
+        const previousSheet = this._spritesheet
+        const previousImageUrl = this._loadedImageUrl
+
+        let texture: Texture
+        let loadedImageUrl: string | undefined
+
+        if (typeof image === 'string') {
+            // An image `Assets` already had belongs to the host, so it is not
+            // taken here and `destroy` leaves it loaded. One an atlas already
+            // holds is not the host's, even though it is cached by now.
+            while (unloading.has(image)) await unloading.get(image)
+            // Nothing awaits between the check and the hold: while the image
+            // loads, the hold is what keeps another atlas's destroy from
+            // unloading it, and what marks it as an atlas's rather than the host's.
+            const hostOwned = !urlHolders.has(image) && Assets.cache.has(image)
+            if (!hostOwned) {
+                loadedImageUrl = image
+                this._acquireUrl(image)
+            }
+            try {
+                texture = await Assets.load<Texture>(image)
+            } catch (error) {
+                // Nothing loaded, so there is nothing to unload: just give the hold back.
+                this._returnUrl(loadedImageUrl)
+                throw error
+            }
+        } else {
+            texture = image
+        }
+
+        let spritesheet: Spritesheet
+        try {
+            if (!isRecord(data) || !isRecord(data.frames) || !isRecord(data.meta)) {
+                throw new Error('The atlas data needs "frames" and "meta", as the .json an atlas export writes has.')
+            }
+            this._assertCacheKeyFree()
+            this._assertFrameIdsFree(data)
+            spritesheet = new Spritesheet(texture, data)
+            await spritesheet.parse()
+        } catch (error) {
+            // Unreadable data, or an atlas whose key or ids clash with the host's,
+            // publishes nothing, so this call's hold on the image is the only thing it would
+            // leave behind.
+            await this._releaseUrl(loadedImageUrl)
+            throw error
+        }
+
+        // Superseded while loading: drop what this call built instead of
+        // publishing it over the newer atlas.
+        if (token !== this._loadToken) {
+            spritesheet.destroy(false)
+            await this._releaseUrl(loadedImageUrl)
+            return spritesheet
+        }
+
+        // Removed before set: Pixi's cache warns when a key is overwritten.
+        this._unpublish(previousSheet)
+        Assets.cache.set(this._cacheKey, spritesheet)
+        for (const frame of Object.values(spritesheet.textures)) published.add(frame)
+
+        this._spritesheet = spritesheet
+        this._loadedImageUrl = loadedImageUrl
+
+        // Now that the new atlas is published, release the old one. Reloading
+        // the same URL is the ordinary case rather than the exotic one, and the
+        // count is what keeps that release from unloading the image this call
+        // just published.
+        previousSheet?.destroy(false)
+        await this._releaseUrl(previousImageUrl)
+
+        return spritesheet
+    }
+
+    /** Unpublish the frames and release whatever this instance owns. */
+    public async destroy(): Promise<void> {
+        // Also cancels a load still in flight, so it cannot publish after this.
+        this._loadToken += 1
+
+        if (this._spritesheet) {
+            this._unpublish(this._spritesheet)
+            // `false`: the base image is never ours to destroy — see the class
+            // note on ownership. The frame textures do go, which is also what
+            // drops them from the global texture cache `Texture.from` reads.
+            this._spritesheet.destroy(false)
+            this._spritesheet = undefined
+        }
+
+        if (this._loadedImageUrl !== undefined) {
+            const loadedImageUrl = this._loadedImageUrl
+            this._loadedImageUrl = undefined
+            await this._releaseUrl(loadedImageUrl)
+        }
+    }
+
+    /**
+     * Two atlases on one key would unpublish each other's frames without either
+     * knowing, and a key the host uses would be deleted. Throws instead, before
+     * anything is published. The sheet this instance already published is its own.
+     */
+    protected _assertCacheKeyFree() {
+        if (!Assets.cache.has(this._cacheKey) || Assets.cache.get(this._cacheKey) === this._spritesheet) return
+        throw new Error(
+            `Cannot publish the atlas under the cache key "${this._cacheKey}": Assets.cache already has an entry with that key that is not this atlas's. Give each atlas its own cacheKey.`,
+        )
+    }
+
+    /**
+     * Every frame becomes a global, unprefixed key in `Assets.cache`, so an id
+     * the host already uses would be overwritten and then deleted along with the
+     * atlas. Throws instead, before anything is published. An entry another atlas
+     * published is not the host's: the last atlas to publish an id wins it.
+     */
+    protected _assertFrameIdsFree(data: PixiV7SpritesheetData) {
+        for (const id of Object.keys(data.frames)) {
+            if (!Assets.cache.has(id)) continue
+            if (published.has(Assets.cache.get(id))) continue
+            throw new Error(
+                `Cannot publish the atlas frame "${id}": Assets.cache already has an entry with that id that no atlas published. Rename the frame or the entry.`,
+            )
+        }
+    }
+
+    /**
+     * Remove the entry published under this atlas's key, and with it the frames
+     * of `sheet`. Removing the key deletes every id the sheet published, so an id
+     * another atlas has since taken over is put back: it is not this one's to drop.
+     */
+    protected _unpublish(sheet: Spritesheet | undefined) {
+        // Only this atlas's own entry: a key someone else holds is not ours to remove.
+        if (sheet === undefined || !Assets.cache.has(this._cacheKey)) return
+        if (Assets.cache.get(this._cacheKey) !== sheet) return
+
+        const takenOver = new Map<string, unknown>()
+        for (const [id, frame] of Object.entries(sheet.textures)) {
+            if (!Assets.cache.has(id)) continue
+            const current = Assets.cache.get(id)
+            if (current !== frame) takenOver.set(id, current)
+        }
+
+        Assets.cache.remove(this._cacheKey)
+        for (const [id, entry] of takenOver) Assets.cache.set(id, entry)
+    }
+
+    /** Record that an atlas now holds `url`. */
+    protected _acquireUrl(url: string) {
+        urlHolders.set(url, (urlHolders.get(url) ?? 0) + 1)
+    }
+
+    /** Give back a hold taken for a load that failed before anything was loaded. */
+    protected _returnUrl(url: string | undefined) {
+        if (url === undefined) return
+
+        const holders = urlHolders.get(url)
+        if (holders === undefined) return
+        if (holders > 1) urlHolders.set(url, holders - 1)
+        else urlHolders.delete(url)
+    }
+
+    /**
+     * Let go of `url`, unloading it only once no atlas holds it any more.
+     * Unknown URLs are ignored, so a load still in flight when `destroy` lands
+     * releases its own acquisition without driving the count below zero.
+     */
+    protected async _releaseUrl(url: string | undefined): Promise<void> {
+        if (url === undefined) return
+
+        const holders = urlHolders.get(url)
+        if (holders === undefined) return
+        if (holders > 1) {
+            urlHolders.set(url, holders - 1)
+            return
+        }
+
+        urlHolders.delete(url)
+        const unloaded = Promise.resolve(Assets.unload(url))
+        const settled = unloaded.then(
+            () => undefined,
+            () => undefined,
+        )
+        unloading.set(url, settled)
+        try {
+            await unloaded
+        } finally {
+            if (unloading.get(url) === settled) unloading.delete(url)
+        }
+    }
+}
