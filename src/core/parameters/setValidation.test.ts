@@ -61,7 +61,7 @@ const water = (overrides: Record<string, unknown> = {}) => ({
 
 const baseOptions = (): ParticleAnimationOptions =>
     ({
-        formatVersion: 2,
+        formatVersion: 3,
         globalParameters: [local('g', 1)],
         localParameters: [
             local('a', 1, 'playback'),
@@ -476,9 +476,9 @@ describe('prepareSet', () => {
 
     describe('references', () => {
         test('a layer region reference to a region that does not exist', () => {
-            const ok = { regionId: 'water', behavior: 'killOutside' }
-            expect(prepareSet(layer('region'), ok, contextOf())).toEqual(ok)
-            const error = configError(() => prepareSet(layer('region'), { ...ok, regionId: 'lava' }, contextOf()))
+            const ok = { regionId: 'water', behavior: 'outside' }
+            expect(prepareSet(layer('kill'), ok, contextOf())).toEqual(ok)
+            const error = configError(() => prepareSet(layer('kill'), { ...ok, regionId: 'lava' }, contextOf()))
             expect(error.message).toContain('lava')
             expect(error.message).toContain('water')
         })

@@ -26,7 +26,7 @@ const local = (id: string, value: CustomParameterOption['value']): CustomParamet
 })
 const linked = (id: string, source: string) => local(id, { sourceParameterId: source, transferFunction: identity })
 const optionsOf = (localParameters: CustomParameterOption[]) =>
-    ({ formatVersion: 2, localParameters, emitters: [] }) as unknown as ParticleAnimationOptions
+    ({ formatVersion: 3, localParameters, emitters: [] }) as unknown as ParticleAnimationOptions
 const scope = {} as never
 
 /** A store of the data's `'playback'` locals, and the layout of an instance that substitutes `substitute`. */

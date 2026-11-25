@@ -63,7 +63,10 @@ jobs:
         with:
           name: dist
           path: |
+            bin
             dist
+            schema
+            skills
             package.json
           if-no-files-found: error
           retention-days: 1
@@ -92,7 +95,8 @@ jobs:
 
       # Every entry point of "exports" except the Pixi adapters, which import pixi.js
       # (an optional peer dependency that is not installed here). Each one is loaded
-      # both as CommonJS (require) and as an ES module (import).
+      # both as CommonJS (require) and as an ES module (import). The JSON files of
+      # "exports" (package.json and the schema) are not code, and are left out.
       - name: Load the package entry points
         working-directory: package-under-test
         run: |
@@ -105,7 +109,7 @@ jobs:
           (async () => {
             let loaded = 0;
             for (const [key, target] of Object.entries(pkg.exports)) {
-              if (key === './package.json' || key.includes('pixi')) continue;
+              if (key.endsWith('.json') || key.includes('pixi')) continue;
               const cjs = require(path.resolve(target.require.default));
               const esm = await import(pathToFileURL(path.resolve(target.import.default)).href);
               console.log(key, 'require:', Object.keys(cjs).length, 'exports; import:', Object.keys(esm).length, 'exports');
@@ -118,3 +122,14 @@ jobs:
           });
           SCRIPT
           node load-entries.cjs
+
+      # The command line loads its built entry on this version too, with no dependencies installed, and
+      # validates a small file (reading the schema next to it for unknown keys): exit code 0.
+      - name: Start the command line
+        working-directory: package-under-test
+        run: |
+          node bin/perseon.mjs --help
+          cat > minimal.perseon-runtime.json <<'JSON'
+          { "formatVersion": 3, "emitters": [{ "emission": { "rate": 10 }, "particles": { "texture": "spark", "lifetime": 1 } }] }
+          JSON
+          node bin/perseon.mjs validate minimal.perseon-runtime.json

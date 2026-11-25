@@ -88,7 +88,7 @@ const EXPECTED: Record<OptionScope, Record<string, ExpectedEntry>> = {
     layer: {
         lifetime: { kind: 'value', stage: 'birth', stageByStrategy: BIRTH_OR_TICK },
         texture: { kind: 'composite', stage: 'birth' },
-        region: { kind: 'record', stage: 'birth' },
+        kill: { kind: 'record', stage: 'birth' },
         events: { kind: 'record', stage: 'birth' },
         // A constant node, read at construction: a set on an instance is an error.
         blendMode: { kind: 'constant', stage: 'construction' },
@@ -226,7 +226,7 @@ const REFERENCE_ROWS: Record<OptionScope, readonly string[]> = {
         'externalForces.dampingFactor',
         'externalForces.windFactor',
         'externalForces.pointForceFactors',
-        'region',
+        'kill',
         'events',
         'events.<name>.particleTrigger',
         'localParameters',
@@ -763,9 +763,10 @@ describe('option path catalog: validator and sanitizer', () => {
         })
         expect(() => region.validate({ id: 'water' })).toThrow()
 
-        const regionRef = entryOf('layer', 'region')
-        expect(() => regionRef.validate({ regionId: '', behavior: 'killInside' })).toThrow()
-        expect(() => regionRef.validate({ regionId: 'water', behavior: 'killInside' })).not.toThrow()
+        const kill = entryOf('layer', 'kill')
+        expect(() => kill.validate({ regionId: '', behavior: 'inside' })).toThrow()
+        expect(() => kill.validate({ regionId: 'water', behavior: 'inside' })).not.toThrow()
+        expect(() => kill.validate({ regionId: 'water', behavior: 'killInside' })).toThrow()
         const events = entryOf('layer', 'events')
         expect(() => events.validate({ gone: { particleTrigger: 'onDeath' } })).not.toThrow()
         expect(() => events.validate({ gone: { particleTrigger: 'onEmitStart' } })).toThrow()

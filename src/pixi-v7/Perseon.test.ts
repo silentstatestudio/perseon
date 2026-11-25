@@ -19,7 +19,7 @@ import type { PlaybackFinishedResult } from '../core/simulation/PlaybackInstance
  * playback back when they die.
  */
 const oneShot = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [{ id: 'a', emission: { count: 2 }, particles: { texture: '__test__', lifetime: 0.2 } }],
 })
 
@@ -135,7 +135,7 @@ describe('Perseon for PixiJS v7', () => {
 })
 
 const unresolved = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [
         {
             id: 'a',
@@ -185,7 +185,7 @@ describe('PerseonOptions.diagnostics (v7)', () => {
 // DX2: the host destroys the container a playback is mounted under; a real `Container`, destroyed.
 describe('a container the host destroyed (v7)', () => {
     const endlessLong = (): ParticleAnimationOptions => ({
-        formatVersion: 2,
+        formatVersion: 3,
         emitters: [{ id: 'a', emission: { rate: 10 }, particles: { texture: '__test__', lifetime: 100 } }],
     })
     let warn: MockInstance

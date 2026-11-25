@@ -434,8 +434,8 @@ export class PlaybackInstance {
         // bound by an emitter or particle trigger is live from the first tick.
         options.events?.forEach((eventName) => this._events.add(eventName))
 
-        // Named regions (single or array). Particles opt in to one via their
-        // `region` config; see `Emitter.isKilledByRegion`.
+        // Named regions (single or array). A layer uses one via its `kill`
+        // config; see `Emitter.isKilledByRegion`.
         if (options.regions !== undefined) {
             const regions = Array.isArray(options.regions) ? options.regions : [options.regions]
             regions.forEach((region) => this._regions.add(region))
@@ -1568,7 +1568,7 @@ export class PlaybackInstance {
     }
 
     /**
-     * Ids of every declared region — what a particle's `region.regionId` may
+     * Ids of every declared region — what a layer's `kill.regionId` may
      * name. Read when a layer is added to a live emitter, which is validated
      * against the same set a scene file is.
      */

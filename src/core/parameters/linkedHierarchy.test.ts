@@ -75,7 +75,7 @@ const fileWith = (overrides: Overrides = {}): ParticleAnimationOptions => {
         if (!path.startsWith('emission.')) putAt(root, path, value)
     }
     return {
-        formatVersion: 2,
+        formatVersion: 3,
         localParameters: LOCALS.map((local) =>
             local.id in (overrides.locals ?? {}) ? { ...local, value: overrides.locals?.[local.id] } : local,
         ),

@@ -27,7 +27,7 @@ const DOCUMENT_PATTERNS: readonly RegExp[] = [
     /04-smoke/,
     /§/,
     /\bdecisions? \d/i,
-    /\b(?:RT|ED|REL|LIB|CORR|GPU|ARN|FUT)-\d/,
+    /\b(?:RT|ED|REL|LIB|CORR|GPU|ARN|FUT|RK)-\d/,
     /\bR\d-G\d/,
     /\bDX\d/,
     /\bQM\d/,

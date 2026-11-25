@@ -4,8 +4,8 @@ import type { IParticleVisualState, IShape } from '../rendering'
 import type { RegionOptions } from '../types'
 
 /**
- * A named containment area of the engine. Particles opt in to one through
- * `ParticleLayerOptions.region`, picking a `killInside` / `killOutside` behavior.
+ * A named area of the engine. A particle layer uses one by naming it in
+ * `ParticleLayerOptions.kill`, picking an `inside` / `outside` behavior.
  *
  * The area is compiled to an `IShape` once, at registration, so the hot loop
  * only runs containment tests.

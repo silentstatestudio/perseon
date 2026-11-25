@@ -44,6 +44,8 @@ export default defineConfig({
         'pixi-v7/index': 'src/pixi-v7/index.ts',
         'authoring/index': 'src/authoring/index.ts',
         'testing/index': 'src/testing/index.ts',
+        // The command line: built, but not an entry of `exports`. `bin/perseon.mjs` loads it.
+        'cli/index': 'src/cli/index.ts',
     },
     format: ['esm', 'cjs'],
     /**

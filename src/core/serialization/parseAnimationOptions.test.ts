@@ -8,7 +8,7 @@ import { FakeRenderer } from '../testing'
 import { PerseonConfigError } from '../utils/PerseonConfigError'
 
 const createAnimationFile = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     events: ['onBurst'],
     regions: [{ id: 'arena', area: { center: { x: 0, y: 0 }, width: 800, height: 600 } }],
     externalForces: { gravity: 200 },
@@ -36,10 +36,10 @@ describe('parseAnimationOptions', () => {
     })
 
     test('rejects an animation declaring no emitters', () => {
-        expect(() => parseAnimationOptions({ formatVersion: 2, emitters: [] })).toThrow(
+        expect(() => parseAnimationOptions({ formatVersion: 3, emitters: [] })).toThrow(
             /at least one entry in `emitters`/,
         )
-        expect(() => parseAnimationOptions({ formatVersion: 2, events: [] })).toThrow(
+        expect(() => parseAnimationOptions({ formatVersion: 3, events: [] })).toThrow(
             /at least one entry in `emitters`/,
         )
     })
@@ -74,7 +74,7 @@ describe('parseAnimationOptions', () => {
     // valid". This pins that split so the two error surfaces stay apart.
     test('leaves the animation contents to the engine to validate', () => {
         const invalidAnimation = {
-            formatVersion: 2,
+            formatVersion: 3,
             emitters: [{ particles: { texture: '__test_texture__' } }],
             regions: [{ id: '', area: { center: { x: 0, y: 0 }, width: 10, height: 10 } }],
         }
@@ -120,7 +120,7 @@ describe('parseAnimationOptions throws PerseonConfigError', () => {
     })
 
     test('an animation declaring no emitters', () => {
-        const error = configErrorOf(() => parseAnimationOptions({ formatVersion: 2, emitters: [] }))
+        const error = configErrorOf(() => parseAnimationOptions({ formatVersion: 3, emitters: [] }))
         expect(error.message).toMatch(/^parseAnimationOptions - the animation file must declare at least one entry/)
         expect(error.path).toBe('emitters')
     })
@@ -181,52 +181,82 @@ describe('formatVersion', () => {
         new PerseonIntegration(new FakeRenderer()).createAnimation(file as ParticleAnimationOptions)
     const construct = (file: unknown) => new PerseonPlayback(file as ParticleAnimationOptions, new FakeRenderer())
 
-    test('ANIMATION_FORMAT_VERSION is 2', () => {
-        expect(ANIMATION_FORMAT_VERSION).toBe(2)
+    test('ANIMATION_FORMAT_VERSION is 3', () => {
+        expect(ANIMATION_FORMAT_VERSION).toBe(3)
     })
 
-    test('parseAnimationOptions accepts a file declaring formatVersion 2', () => {
-        expect(parseAnimationOptions(withVersion(2))).toEqual(withVersion(2))
+    test('parseAnimationOptions accepts a file declaring formatVersion 3', () => {
+        expect(parseAnimationOptions(withVersion(3))).toEqual(withVersion(3))
     })
 
     test('parseAnimationOptions rejects a file without formatVersion, naming the expected and the missing one', () => {
         expect(() => parseAnimationOptions(withoutVersion())).toThrow(
-            /formatVersion: expected 2, the file declares none/,
+            /formatVersion: expected 3, the file declares none/,
         )
         expect(() => parseAnimationOptions(JSON.stringify(withoutVersion()))).toThrow(
-            /formatVersion: expected 2, the file declares none/,
+            /formatVersion: expected 3, the file declares none/,
         )
     })
 
     test('parseAnimationOptions rejects another version, naming the one found', () => {
-        expect(() => parseAnimationOptions(withVersion(1))).toThrow(/formatVersion: expected 2, the file declares 1/)
-        expect(() => parseAnimationOptions(withVersion(99))).toThrow(/formatVersion: expected 2, the file declares 99/)
+        expect(() => parseAnimationOptions(withVersion(1))).toThrow(/formatVersion: expected 3, the file declares 1/)
+        expect(() => parseAnimationOptions(withVersion(99))).toThrow(/formatVersion: expected 3, the file declares 99/)
     })
 
     test('the version is checked before anything else in the file', () => {
-        expect(() => parseAnimationOptions({ emitters: [] })).toThrow(/formatVersion: expected 2/)
-        expect(() => parseAnimationOptions({ renderer: {}, emitters: [] })).toThrow(/formatVersion: expected 2/)
+        expect(() => parseAnimationOptions({ emitters: [] })).toThrow(/formatVersion: expected 3/)
+        expect(() => parseAnimationOptions({ renderer: {}, emitters: [] })).toThrow(/formatVersion: expected 3/)
     })
 
     test('createAnimation rejects a missing or a different formatVersion with the same message', () => {
-        expect(() => createAnimation(withoutVersion())).toThrow(/formatVersion: expected 2, the file declares none/)
-        expect(() => createAnimation(withVersion(1))).toThrow(/formatVersion: expected 2, the file declares 1/)
-        expect(() => createAnimation(withVersion(3))).toThrow(/formatVersion: expected 2, the file declares 3/)
+        expect(() => createAnimation(withoutVersion())).toThrow(/formatVersion: expected 3, the file declares none/)
+        expect(() => createAnimation(withVersion(1))).toThrow(/formatVersion: expected 3, the file declares 1/)
+        expect(() => createAnimation(withVersion(2))).toThrow(/formatVersion: expected 3, the file declares 2/)
     })
 
     test('new PerseonPlayback rejects a missing or a different formatVersion with the same message', () => {
-        expect(() => construct(withoutVersion())).toThrow(/formatVersion: expected 2, the file declares none/)
-        expect(() => construct(withVersion(1))).toThrow(/formatVersion: expected 2, the file declares 1/)
+        expect(() => construct(withoutVersion())).toThrow(/formatVersion: expected 3, the file declares none/)
+        expect(() => construct(withVersion(1))).toThrow(/formatVersion: expected 3, the file declares 1/)
     })
 
     test('a non-numeric formatVersion is rejected as well', () => {
-        expect(() => createAnimation(withVersion('2'))).toThrow(/formatVersion: expected 2/)
-        expect(() => construct(withVersion(null))).toThrow(/formatVersion: expected 2/)
+        expect(() => createAnimation(withVersion('3'))).toThrow(/formatVersion: expected 3/)
+        expect(() => construct(withVersion(null))).toThrow(/formatVersion: expected 3/)
     })
 
-    test('createAnimation and new PerseonPlayback accept formatVersion 2', () => {
-        expect(() => createAnimation(withVersion(2))).not.toThrow()
-        const playback = construct(withVersion(2))
+    // A format-2 file named the region that kills a layer's particles in `region`, a key
+    // format 3 no longer reads: it must be refused by its version, not load without its kill.
+    test('a format-2 file that kills by region does not load: the version is refused first', () => {
+        const formatTwo = {
+            formatVersion: 2,
+            regions: [{ id: 'arena', area: { center: { x: 0, y: 0 }, width: 800, height: 600 } }],
+            emitters: [
+                {
+                    id: 'sparks',
+                    emission: { rate: 10 },
+                    particles: { texture: '__test_texture__', region: { regionId: 'arena', behavior: 'killInside' } },
+                },
+            ],
+        }
+        const message = 'ParticleAnimationOptions.formatVersion: expected 3, the file declares 2'
+        for (const load of [() => createAnimation(formatTwo), () => parseAnimationOptions(JSON.stringify(formatTwo))]) {
+            const error = (() => {
+                try {
+                    load()
+                } catch (caught) {
+                    return caught
+                }
+                return undefined
+            })()
+            expect(error).toBeInstanceOf(PerseonConfigError)
+            expect((error as PerseonConfigError).message).toBe(message)
+            expect((error as PerseonConfigError).path).toBe('ParticleAnimationOptions.formatVersion')
+        }
+    })
+
+    test('createAnimation and new PerseonPlayback accept formatVersion 3', () => {
+        expect(() => createAnimation(withVersion(3))).not.toThrow()
+        const playback = construct(withVersion(3))
         expect(playback.emitters).toHaveLength(1)
         playback.destroy()
     })

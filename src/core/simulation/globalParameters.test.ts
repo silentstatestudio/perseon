@@ -398,7 +398,7 @@ describe('the root globals are not slots of the locals', () => {
     })
     const compiled = () =>
         compileLocalDeclarations({
-            formatVersion: 2,
+            formatVersion: 3,
             globalParameters: [globalOf('rain', 10, 1), globalOf('wind', 10, 2)],
             localParameters: [local('first'), local('second')],
             emitters: [],
@@ -424,7 +424,7 @@ describe('the root globals are not slots of the locals', () => {
         const warnings = vi.fn()
         const declarations = compileLocalDeclarations(
             {
-                formatVersion: 2,
+                formatVersion: 3,
                 globalParameters: [globalOf('rain', 500, 1)],
                 localParameters: [{ ...local('mirror'), domain: { min: 0, max: 500 }, value: linkTo('rain') as never }],
                 emitters: [],

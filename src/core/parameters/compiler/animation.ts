@@ -323,7 +323,7 @@ export const LAYER_SEGMENTS: readonly LayerSegment[] = [
     { unit: 'alpha', compile: (options, setters) => compileAlpha(options, setters) },
     { unit: 'color', compile: (options, setters) => compileColor(options, setters) },
     { unit: 'motion', compile: (options, setters) => compileForceFactors(options, setters) },
-    { unit: 'region', compile: (options, setters) => compileRegion(options, setters) },
+    { unit: 'kill', compile: (options, setters) => compileKill(options, setters) },
 ]
 
 /**
@@ -676,20 +676,20 @@ export function putLiveNodesInOrder(
 }
 
 /**
- * Region assignment is static config, not a sampled parameter: resolve the
- * particle's region shape once at spawn (from the engine's region map) so the
+ * A layer's `kill` is static config, not a sampled parameter: resolve the
+ * shape of its region once at spawn (from the engine's region map) so the
  * per-frame kill check reads a direct shape reference.
  */
-export function compileRegion(options: ParticleLayerOptions, setters: CompiledParticleParameters) {
-    if (!options.region) return
-    const { regionId, behavior } = options.region
+export function compileKill(options: ParticleLayerOptions, setters: CompiledParticleParameters) {
+    if (!options.kill) return
+    const { regionId, behavior } = options.kill
     setters.onSpawnSetters.push((p, ctx) => {
-        p.regionShape = ctx.emitter.getRegionShape(regionId)
-        p.regionBehavior = behavior
-        p.regionId = regionId
+        p.killShape = ctx.emitter.getRegionShape(regionId)
+        p.killBehavior = behavior
+        p.killRegionId = regionId
         // Seed the crossing state with where the particle is born, so a
         // particle spawned inside its region doesn't read as "just entered"
         // on its first frame. Only a change of side triggers.
-        p.wasInsideRegion = ctx.emitter.isTouchingRegion(p)
+        p.wasInsideKillRegion = ctx.emitter.isTouchingRegion(p)
     })
 }

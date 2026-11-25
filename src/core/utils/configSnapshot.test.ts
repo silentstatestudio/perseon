@@ -187,7 +187,7 @@ class RectangleLike {
 }
 
 const withPosition = (position: unknown): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [
         {
             id: 'a',
@@ -304,7 +304,7 @@ describe('scale points are normalized like a position', () => {
 // would turn it into the copy's prototype instead of keeping it as data.
 describe('an own "__proto__" key is refused', () => {
     const smuggled =
-        '{"formatVersion":2,"emitters":[{"__proto__":{"ParticleClass":{}},"emission":{"rate":100},"particles":{"texture":"t","lifetime":1}}]}'
+        '{"formatVersion":3,"emitters":[{"__proto__":{"ParticleClass":{}},"emission":{"rate":100},"particles":{"texture":"t","lifetime":1}}]}'
 
     test('snapshotAnimationOptions throws a PerseonConfigError with the path of the key', () => {
         const options = JSON.parse(smuggled) as ParticleAnimationOptions

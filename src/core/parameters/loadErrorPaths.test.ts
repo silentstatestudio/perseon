@@ -37,7 +37,7 @@ const identity = {
 /** A valid first emitter, and a second one with `emitter` laid over a valid base. */
 const fileWith = (emitter: Record<string, unknown> = {}, root: Record<string, unknown> = {}) =>
     ({
-        formatVersion: 2,
+        formatVersion: 3,
         events: ['hit'],
         pointForces: [pointForce],
         ...root,
@@ -248,9 +248,21 @@ describe('the path of a load error is the field in the file, under its emitter',
         ['blendMode', secondLayer({ blendMode: 'bogus' }), `${P}.blendMode`],
         ['visible', secondLayer({ visible: 'no' }), `${P}.visible`],
         [
-            'region, an undeclared one',
+            'kill, an undeclared region',
+            secondLayer({ kill: { regionId: 'nowhere', behavior: 'inside' } }),
+            `${P}.kill.regionId`,
+        ],
+        [
+            'kill, a behavior of an earlier format',
+            secondLayer({ kill: { regionId: 'nowhere', behavior: 'killInside' } }),
+            `${P}.kill.behavior`,
+        ],
+        ['kill, present but not an object', secondLayer({ kill: null }), `${P}.kill`],
+        ['region, present with no value', secondLayer({ region: null }), `${P}.region`],
+        [
+            'region, the key of an earlier format',
             secondLayer({ region: { regionId: 'nowhere', behavior: 'killInside' } }),
-            `${P}.region.regionId`,
+            `${P}.region`,
         ],
         [
             'kinetics.position',

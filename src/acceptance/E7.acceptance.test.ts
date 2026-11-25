@@ -38,7 +38,7 @@ describe('E7: the fire wall', () => {
                         particles: layer({
                             id: 'fire',
                             kinetics: { position: rectBetween({ x: 0, y: 0 }, { x: 0, y: 0 }, 24) },
-                            region: { regionId: 'wallBounds', behavior: 'killOutside' },
+                            kill: { regionId: 'wallBounds', behavior: 'outside' },
                         }),
                     }),
                 ],

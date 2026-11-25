@@ -24,7 +24,7 @@ const pointForce = {
 
 const fileWith = (emitter: Record<string, unknown> = {}, root: Record<string, unknown> = {}) =>
     ({
-        formatVersion: 2,
+        formatVersion: 3,
         events: ['hit'],
         pointForces: [pointForce],
         ...root,

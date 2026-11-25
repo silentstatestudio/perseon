@@ -36,7 +36,7 @@ const link = (sourceParameterId: string) => ({ sourceParameterId, transferFuncti
 const build = (
     localParameters: CustomParameterOption[],
     emitters: Record<string, unknown>[],
-): ParticleAnimationOptions => ({ formatVersion: 2, localParameters, emitters }) as unknown as ParticleAnimationOptions
+): ParticleAnimationOptions => ({ formatVersion: 3, localParameters, emitters }) as unknown as ParticleAnimationOptions
 
 const names = (readers: { emitters: { id?: string }[]; layers: { texture?: unknown }[] }) => ({
     emitters: readers.emitters.map((emitter) => emitter.id),

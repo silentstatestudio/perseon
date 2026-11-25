@@ -1,0 +1,204 @@
+{
+  "formatVersion": 3,
+  "globalParameters": [
+    {
+      "id": "Intensity",
+      "type": "continuous",
+      "label": "Intensity",
+      "domain": {"min":0,"max":2,"step":0.01,"decimals":2},
+      "value": 1
+    },
+    {
+      "id": "Size",
+      "type": "continuous",
+      "label": "Size",
+      "domain": {"min":0.5,"max":2,"step":0.01,"decimals":2},
+      "value": 1
+    },
+    {
+      "id": "Speed",
+      "type": "continuous",
+      "label": "Speed",
+      "domain": {"min":0.5,"max":2,"step":0.01,"decimals":2},
+      "value": 1
+    }
+  ],
+  "regions": [
+    {
+      "id": "Below Scene",
+      "area": {"center":{"x":0,"y":560},"width":2400,"height":240,"rotation":0}
+    }
+  ],
+  "performance": {"maxUpdateRate":60,"warmUpMaxTicks":900},
+  "emitters": [
+    {
+      "id": "Snowflakes",
+      "emission": {
+        "rate": {
+          "sourceParameterId": "Intensity",
+          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":30}],"segmentBends":[0]}
+        }
+      },
+      "capacity": {"maxAlive":350},
+      "initialState": {"simulateTime":15},
+      "particles": {
+        "selectionMode": "random",
+        "values": [
+          {
+            "value": {
+              "texture": "graphic.circle|12|1|0|70",
+              "lifetime": {"min":24,"max":30},
+              "kinetics": {
+                "position": {"center":{"x":0,"y":-430},"width":1500,"height":20,"rotation":0},
+                "velocity": {
+                  "angle": {
+                    "base": {"min":1.3963,"max":1.7453},
+                    "modifiers": [
+                      {
+                        "source": {
+                          "type": "modulator",
+                          "modulator": {
+                            "shape": "sine",
+                            "timeSource": "rotation",
+                            "frequency": 0.4775,
+                            "amplitude": 0.9599,
+                            "offset": 0,
+                            "phase": 0
+                          }
+                        },
+                        "blend": "add",
+                        "strength": 1
+                      }
+                    ]
+                  },
+                  "magnitude": {
+                    "base": {"min":60,"max":100},
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Speed"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "scale": {
+                "value": {
+                  "base": {"min":0.5,"max":1.2},
+                  "modifiers": [
+                    {
+                      "source": {"type":"paramRef","sourceParameterId":"Size"},
+                      "blend": "multiply",
+                      "strength": 1
+                    }
+                  ]
+                }
+              },
+              "rotation": {
+                "value": {"min":0,"max":6.2831},
+                "velocity": {"min":0.6981,"max":1.5708}
+              },
+              "alpha": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "transferFunction": {
+                    "points": [
+                      {"x":0,"y":0},
+                      {"x":0.05,"y":0.85},
+                      {"x":0.9,"y":0.85},
+                      {"x":1,"y":0}
+                    ],
+                    "segmentBends": [0,0,0]
+                  }
+                }
+              },
+              "color": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "stops": [[0,15660287],[1,15660287]]
+                }
+              },
+              "kill": {"regionId":"Below Scene","behavior":"inside"}
+            },
+            "weight": 4
+          },
+          {
+            "value": {
+              "texture": "graphic.star|16|1|0|30",
+              "lifetime": {"min":24,"max":30},
+              "kinetics": {
+                "position": {"center":{"x":0,"y":-430},"width":1500,"height":20,"rotation":0},
+                "velocity": {
+                  "angle": {
+                    "base": {"min":1.3963,"max":1.7453},
+                    "modifiers": [
+                      {
+                        "source": {
+                          "type": "modulator",
+                          "modulator": {
+                            "shape": "sine",
+                            "timeSource": "rotation",
+                            "frequency": 0.4775,
+                            "amplitude": 0.9599,
+                            "offset": 0,
+                            "phase": 0
+                          }
+                        },
+                        "blend": "add",
+                        "strength": 1
+                      }
+                    ]
+                  },
+                  "magnitude": {
+                    "base": {"min":50,"max":85},
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Speed"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "scale": {
+                "value": {
+                  "base": {"min":0.5,"max":1},
+                  "modifiers": [
+                    {
+                      "source": {"type":"paramRef","sourceParameterId":"Size"},
+                      "blend": "multiply",
+                      "strength": 1
+                    }
+                  ]
+                }
+              },
+              "rotation": {
+                "value": {"min":0,"max":6.2831},
+                "velocity": {"min":0.6981,"max":1.5708}
+              },
+              "alpha": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "transferFunction": {
+                    "points": [{"x":0,"y":0},{"x":0.05,"y":0.9},{"x":0.9,"y":0.9},{"x":1,"y":0}],
+                    "segmentBends": [0,0,0]
+                  }
+                }
+              },
+              "color": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "stops": [[0,14412287],[1,14412287]]
+                }
+              },
+              "kill": {"regionId":"Below Scene","behavior":"inside"}
+            },
+            "weight": 1
+          }
+        ]
+      }
+    }
+  ]
+}

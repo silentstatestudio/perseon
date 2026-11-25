@@ -50,6 +50,7 @@ const TODAY: Record<string, string[]> = {
         'sanitizeName',
         'collectTextureSources',
         'ParameterTypeChecker',
+        'validateAnimationOptions',
     ],
     testing: ['FakeRenderer', 'FakeTicker', 'FakeRenderNode', 'FakeParticleGroup'],
 }
@@ -69,8 +70,9 @@ describe('entryPoints.json', () => {
 
     it('has exactly the six entry points that package.json#exports publishes', () => {
         const pkg = JSON.parse(read('../../package.json')) as { exports: Record<string, unknown> }
+        // A JSON file the package exports (its manifest, the schema) is data, not a module that exports names.
         const published = Object.keys(pkg.exports)
-            .filter((key) => key !== './package.json')
+            .filter((key) => !key.endsWith('.json'))
             .map((key) => (key === '.' ? '.' : key.replace(/^\.\//, '')))
             .sort()
         expect(Object.keys(load()).sort()).toEqual(published)

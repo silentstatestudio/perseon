@@ -38,6 +38,13 @@ export {
     collectTextureSourcesByLayer,
     findMissingTextureSources,
 } from '../core/serialization/collectTextureSources'
+// The check a tool runs on an animation file before handing it to a game: the engine's own load, without a renderer.
+export { validateAnimationOptions } from '../core/serialization/validateAnimationOptions'
+export type {
+    AnimationValidationIssue,
+    AnimationValidationResult,
+    ValidateAnimationOptions,
+} from '../core/serialization/validateAnimationOptions'
 // The catalog of option paths `option()` accepts: an editor lays its live
 // controls out from it and checks them against it.
 export { OPTION_PATH_CATALOG, findOptionPathEntry } from '../core/parameters/optionPaths'

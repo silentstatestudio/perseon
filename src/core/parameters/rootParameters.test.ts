@@ -32,7 +32,7 @@ const linked = (id: string, sourceParameterId: string, overrides: Record<string,
 
 const file = (root: Record<string, unknown> = {}) =>
     ({
-        formatVersion: 2,
+        formatVersion: 3,
         emitters: [{ particles: { texture: '__test_texture__' } }],
         ...root,
     }) as unknown as ParticleAnimationOptions
@@ -207,7 +207,7 @@ describe('Linked cycles over the root locals', () => {
 describe('assertParticleAnimationOptions checks formatVersion', () => {
     const base = () =>
         ({
-            formatVersion: 2,
+            formatVersion: 3,
             renderer: new FakeRenderer(),
             ParticleClass: ParticleItem,
             particles: { texture: '__test_texture__', lifetime: 1 },
@@ -216,14 +216,14 @@ describe('assertParticleAnimationOptions checks formatVersion', () => {
     test('rejects a missing one and a different one, with the found and expected versions', () => {
         const { formatVersion: _omitted, ...rest } = base()
         expect(() => assertParticleAnimationOptions(rest as ParticleAnimationOptions)).toThrow(
-            /formatVersion: expected 2, the file declares none/,
+            /formatVersion: expected 3, the file declares none/,
         )
         expect(() => assertParticleAnimationOptions({ ...base(), formatVersion: 1 })).toThrow(
-            /formatVersion: expected 2, the file declares 1/,
+            /formatVersion: expected 3, the file declares 1/,
         )
     })
 
-    test('accepts version 2', () => {
+    test('accepts version 3', () => {
         expect(() => assertParticleAnimationOptions(base())).not.toThrow()
     })
 })

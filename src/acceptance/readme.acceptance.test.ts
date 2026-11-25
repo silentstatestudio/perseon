@@ -100,7 +100,7 @@ describe('README: quick start', () => {
 
         const perseon = new Perseon({ ticker: app.ticker })
         const sparks = perseon.createAnimation({
-            formatVersion: 2,
+            formatVersion: 3,
             emitters: [
                 {
                     emission: { rate: 40 },
@@ -783,7 +783,7 @@ describe('README: perseon/testing and perseon/authoring', () => {
         const layerPaths = OPTION_PATH_CATALOG.layer.map((entry) => entry.path)
         // ── end ──
 
-        expect(stamp.formatVersion).toBe(2)
+        expect(stamp.formatVersion).toBe(3)
         expect(layerPaths).toContain('color.value')
     })
 })

@@ -117,13 +117,13 @@ describe('Emitter runtime behavior', () => {
     // is fully inside this 20×20 area whenever its position is the region center.
     const regionArea = { center: { x: 100, y: 0 }, width: 20, height: 20 }
 
-    test('killOutside region keeps a particle whose position is inside the area', () => {
+    test('an outside kill keeps a particle whose position is inside the area', () => {
         const emitter = createEmitter({
             emission: { count: 1 },
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 100, y: 0 } },
-                region: { regionId: 'r1', behavior: 'killOutside' },
+                kill: { regionId: 'r1', behavior: 'outside' },
             },
         })
 
@@ -135,13 +135,13 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('killOutside region removes a particle outside the area', () => {
+    test('an outside kill removes a particle outside the area', () => {
         const emitter = createEmitter({
             emission: { count: 1 },
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 0, y: 100 } },
-                region: { regionId: 'r1', behavior: 'killOutside' },
+                kill: { regionId: 'r1', behavior: 'outside' },
             },
         })
 
@@ -154,13 +154,13 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('killInside region removes a particle inside the area', () => {
+    test('an inside kill removes a particle inside the area', () => {
         const emitter = createEmitter({
             emission: { count: 1 },
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 100, y: 0 } },
-                region: { regionId: 'r1', behavior: 'killInside' },
+                kill: { regionId: 'r1', behavior: 'inside' },
             },
         })
 
@@ -173,13 +173,13 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('killInside region keeps a particle outside the area', () => {
+    test('an inside kill keeps a particle outside the area', () => {
         const emitter = createEmitter({
             emission: { count: 1 },
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 0, y: 100 } },
-                region: { regionId: 'r1', behavior: 'killInside' },
+                kill: { regionId: 'r1', behavior: 'inside' },
             },
         })
 
@@ -191,7 +191,7 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('killInside region kills a particle that only touches the area', () => {
+    test('an inside kill kills a particle that only touches the area', () => {
         // 1×1 texture → AABB corners sit at center ±0.5. The center (x=110.4) is
         // just outside the region's right edge (x∈[90,110]) but the left corners
         // (x≈109.9) are inside, so the particle "touches" the region and dies.
@@ -200,7 +200,7 @@ describe('Emitter runtime behavior', () => {
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 110.4, y: 0 } },
-                region: { regionId: 'r1', behavior: 'killInside' },
+                kill: { regionId: 'r1', behavior: 'inside' },
             },
         })
 
@@ -212,15 +212,15 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('killOutside region keeps a particle still partially inside', () => {
+    test('an outside kill keeps a particle still partially inside', () => {
         // Same straddling particle: one corner inside means it is not fully out,
-        // so containment (killOutside) keeps it alive.
+        // so containment (outside) keeps it alive.
         const emitter = createEmitter({
             emission: { count: 1 },
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 110.4, y: 0 } },
-                region: { regionId: 'r1', behavior: 'killOutside' },
+                kill: { regionId: 'r1', behavior: 'outside' },
             },
         })
 
@@ -238,7 +238,7 @@ describe('Emitter runtime behavior', () => {
             regions: { id: 'r1', area: regionArea },
             particle: {
                 kinetics: { position: { x: 0, y: 100 } },
-                region: { regionId: 'r1', behavior: 'killOutside' },
+                kill: { regionId: 'r1', behavior: 'outside' },
             },
         })
 
@@ -250,7 +250,7 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('a particle with no region assignment is never region-killed', () => {
+    test('a particle with no kill is never region-killed', () => {
         const emitter = createEmitter({
             emission: { count: 1 },
             regions: [{ id: 'r1', area: regionArea }],
@@ -273,7 +273,7 @@ describe('Emitter runtime behavior', () => {
                 emission: { count: 1 },
                 regions: [{ id: 'r1', area: regionArea }],
                 particle: {
-                    region: { regionId: 'does-not-exist', behavior: 'killOutside' },
+                    kill: { regionId: 'does-not-exist', behavior: 'outside' },
                 },
             }),
         ).toThrow()

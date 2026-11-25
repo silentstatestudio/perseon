@@ -12,12 +12,12 @@ import type { PlaybackFinishedResult } from '../core/simulation/PlaybackInstance
  * touches `requestAnimationFrame`.
  */
 const oneShot = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [{ id: 'a', emission: { count: 2 }, particles: { texture: '__test_texture__', lifetime: 0.2 } }],
 })
 
 const endless = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [{ id: 'a', emission: { rate: 10 }, particles: { texture: '__test_texture__', lifetime: 100 } }],
 })
 
@@ -200,7 +200,7 @@ describe('Perseon tears down what it built', () => {
 })
 
 const unresolved = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [
         {
             id: 'a',
@@ -260,7 +260,7 @@ describe('PerseonOptions.diagnostics', () => {
 // DX2: the host destroys the container a playback is mounted under; a real `Container`, destroyed.
 describe('a container the host destroyed (v8)', () => {
     const endlessLong = (): ParticleAnimationOptions => ({
-        formatVersion: 2,
+        formatVersion: 3,
         emitters: [{ id: 'a', emission: { rate: 10 }, particles: { texture: '__test_texture__', lifetime: 100 } }],
     })
     let warn: MockInstance

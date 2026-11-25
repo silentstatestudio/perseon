@@ -7,6 +7,143 @@ caveat that a minor bump may still break, until `1.0.0` says otherwise. The
 first entry, 0.1.0, had nothing to compare with, so instead of `Added` or
 `Changed` it describes the package, grouped by area.
 
+## [0.2.0] - 2026-11-25
+
+This version **breaks the effect format**: a file made for 0.1 does not load in
+0.2 until it is exported again or edited by hand (see "Migrating from 0.1"
+below, or the [migration guide](https://perseon.dev/docs/migration/0-1-to-0-2/)).
+The layer property that names the region that kills its particles is now
+`kill`, and the format moves to version 3. The public names that went with the
+old property are gone, with no aliases.
+
+### Changed
+
+- **Format version 3.** `ANIMATION_FORMAT_VERSION` is now 3 and a file must carry
+  `formatVersion: 3`. A file of format 2 is rejected at load with
+  `ParticleAnimationOptions.formatVersion: expected 3, the file declares 2`. The
+  engine does not translate older files: format 2 used the key `region`, which
+  this version would otherwise ignore, and the particles would silently stop
+  dying in their region.
+- **`region` is now `kill`.** `ParticleLayerOptions.region` is renamed
+  `ParticleLayerOptions.kill`, with the same shape, `{ regionId, behavior }`.
+  Its `behavior` values are renamed: `'killInside'` is now `'inside'` and
+  `'killOutside'` is now `'outside'`. They kill exactly as before. The option
+  path `region` (`option('region')`) is now `kill`.
+- Renamed types: `RegionBehavior` is now `KillBehavior`, and `ParticleRegionRef`
+  is now `KillOptions`.
+- Renamed members of `ParticleItem`: `regionShape` is now `killShape`,
+  `regionBehavior` is now `killBehavior`, `regionId` is now `killRegionId`, and
+  `wasInsideRegion` is now `wasInsideKillRegion`.
+- A layer that still carries `region` is rejected at load (by `createAnimation`
+  and `validateAnimationOptions`), at its path (`emitters[0].particles.region`),
+  with an error that says the region that kills a layer's particles is named
+  in `kill`, with the behavior `'inside'` or `'outside'`. A `kill` or a `region`
+  that is present but `null` is rejected too.
+- What does not change: the regions themselves (`regions`, `RegionOptions`,
+  `describe().regions`, and the playback's `addRegion` and `regionIds`), and the
+  events `onRegionEnter` and `onRegionExit`, which still read the region named
+  in the layer's `kill` and still carry `regionId` in their payload.
+- Documentation: `inside` kills a particle as soon as it touches the area (its
+  center or any corner of its bounding box is inside it), not once it is fully
+  inside, as the comment on the type used to say. The code always did this. And
+  `behavior` is required: there is no default.
+
+### Removed
+
+- The types `RegionBehavior` and `ParticleRegionRef`, the option path `region`
+  and the `ParticleItem` members `regionShape`, `regionBehavior`, `regionId` and
+  `wasInsideRegion`, replaced by the names above. There are no aliases.
+
+### Migrating from 0.1
+
+The simplest way is to export the effect again from Perseon Particle Studio,
+which writes format 3. To change a file of format 2 by hand:
+
+1. Set `formatVersion` to `3`.
+2. In every particle layer that has a `region`, rename the key to `kill`.
+3. In it, change `"behavior": "killInside"` to `"inside"` and
+   `"behavior": "killOutside"` to `"outside"`.
+
+Before (format 2):
+
+```json
+{
+    "formatVersion": 2,
+    "regions": [{ "id": "Ground", "area": { "center": { "x": 0, "y": 300 }, "width": 800, "height": 40 } }],
+    "emitters": [
+        {
+            "emission": { "rate": 40 },
+            "particles": {
+                "texture": "drop",
+                "region": { "regionId": "Ground", "behavior": "killInside" }
+            }
+        }
+    ]
+}
+```
+
+After (format 3):
+
+```json
+{
+    "formatVersion": 3,
+    "regions": [{ "id": "Ground", "area": { "center": { "x": 0, "y": 300 }, "width": 800, "height": 40 } }],
+    "emitters": [
+        {
+            "emission": { "rate": 40 },
+            "particles": {
+                "texture": "drop",
+                "kill": { "regionId": "Ground", "behavior": "inside" }
+            }
+        }
+    ]
+}
+```
+
+In code, rename `region` to `kill` in the layer options you build, the option
+path `region` to `kill`, the types `RegionBehavior` and `ParticleRegionRef` to
+`KillBehavior` and `KillOptions`, and the `ParticleItem` members to `killShape`,
+`killBehavior`, `killRegionId` and `wasInsideKillRegion`. A package exported for
+0.1 also asks for the engine `^0.1.x` in its `manifest.json`: export it again
+for 0.2.
+
+### Added
+
+- `validateAnimationOptions`, in `@silentstatestudio/perseon/authoring`: checks
+  an animation file the way the engine checks it when it loads it, without a
+  renderer, a browser or Pixi. It takes the JSON text or the parsed object, never
+  throws because of what the file contains, and returns `ok` with the parsed
+  animation, its warnings and the texture ids it names, or the first error with
+  its `path` and `message`. Given `textures`, it also warns about every texture
+  id the host lacks. Its types are `AnimationValidationResult`,
+  `AnimationValidationIssue` and `ValidateAnimationOptions`.
+- The JSON Schema of the format, as `@silentstatestudio/perseon/schema.json` and
+  at https://perseon.dev/schema/perseon-animation-v3.schema.json, for code
+  editors and tools that read JSON. It knows every field and rejects unknown
+  ones; ranges, unique ids and references between parts are checked by the
+  validator.
+- A command line: `npx @silentstatestudio/perseon validate <animation.json>`.
+  It checks the file the way the engine does and also warns about every key the
+  format does not have, which the engine ignores, naming the key that was
+  probably meant. `--atlas <atlas.json>` (repeatable) warns about every texture
+  the animation names that no atlas has; `--json` prints the result as JSON;
+  `-h`/`--help` prints the usage. It exits with 0 when the file loads (warnings
+  do not change that), 1 when it does not, and 2 for a wrong use or a file it
+  cannot read.
+- An agent skill inside the package, in `skills/perseon/`: a guide to the format
+  for AI agents, the workflow (start from a recipe, validate, fix, repeat), ten
+  validated recipes and a reference of every field and range. The
+  [README](README.md) says how to give it to an agent.
+
+### Fixed
+
+- A load error caused by a missing required field now names that field. An
+  emitter without `particles`, a curve without `points` or `segmentBends`, a
+  shape or a point force without its `center` or `position`, a random list entry
+  without its `value`, and other such cases used to fail with an error about the
+  engine's internals. Only the message and the `path` of these errors change,
+  for configs that already failed to load: nothing that loaded stops loading.
+
 ## [0.1.1] - 2026-11-24
 
 No behavior or format changes: an effect made for 0.1.0 runs unchanged.
@@ -215,5 +352,6 @@ is rather than what changed in it. The [README](README.md) has the full guide.
 
 See "Known limits" in the [README](README.md).
 
+[0.2.0]: https://github.com/silentstatestudio/perseon/releases/tag/v0.2.0
 [0.1.1]: https://github.com/silentstatestudio/perseon/releases/tag/v0.1.1
 [0.1.0]: https://www.npmjs.com/package/@silentstatestudio/perseon/v/0.1.0

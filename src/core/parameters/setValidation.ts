@@ -245,7 +245,7 @@ const assertRecordId = (path: string, config: unknown, id: string) => {
 
 /** What a layer or emitter node names by id: a region, an event, a point force. */
 const assertReferences = (catalogPath: string, path: string, config: unknown, options: ParticleAnimationOptions) => {
-    if (catalogPath === 'region') {
+    if (catalogPath === 'kill') {
         const regionId = (config as { regionId: string }).regionId
         const declared = regionIdsOf(options)
         if (!declared.includes(regionId)) {

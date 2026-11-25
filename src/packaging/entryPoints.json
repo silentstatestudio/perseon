@@ -55,7 +55,8 @@
         "PARTICLE_EVENT_TRIGGERS",
         "sanitizeName",
         "collectTextureSources",
-        "ParameterTypeChecker"
+        "ParameterTypeChecker",
+        "validateAnimationOptions"
     ],
     "testing": ["FakeRenderer", "FakeTicker", "FakeRenderNode", "FakeParticleGroup"]
 }

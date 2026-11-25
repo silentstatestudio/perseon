@@ -23,7 +23,7 @@ import type {
     EmitterOptions,
     ParticleAnimationOptions,
     ParticleLayerOptions,
-    ParticleRegionRef,
+    KillOptions,
     PointForceConfig,
     PointForceFalloff,
     PointForceMode,
@@ -139,6 +139,17 @@ const finiteOrZero = (value: unknown) => (typeof value === 'number' && Number.is
 const assertFiniteNumber = (name: string, value: unknown) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw new PerseonConfigError(`Parameter ${name}: Value must be a finite number (got ${String(value)})`, name)
+    }
+}
+
+/**
+ * A field that holds an object and is missing or `null`: reading its first
+ * property would fail with no word about which field it is. Any other wrong
+ * value is left to the checks of its own properties.
+ */
+const assertObjectPresent = (name: string, value: unknown, what: string) => {
+    if (value === undefined || value === null) {
+        throw new PerseonConfigError(`Parameter ${name} must be ${what}`, name)
     }
 }
 
@@ -375,8 +386,33 @@ export const assertCurveDefinition = (
     curve: CurveDefinition,
     domains: CurveAxisDomains = NORMALIZED_CURVE_DOMAINS,
 ) => {
+    // Only what would otherwise fail on a property read: any other wrong shape keeps the checks below.
+    if (typeof curve !== 'object' || curve === null || Array.isArray(curve)) {
+        throw new PerseonConfigError(
+            `Parameter ${name} must be a CurveDefinition object { points, segmentBends }`,
+            name,
+        )
+    }
+    if (curve.points === undefined || curve.points === null) {
+        throw new PerseonConfigError(`Parameter ${name}.points must be an array of points`, `${name}.points`)
+    }
+    if (curve.segmentBends === undefined || curve.segmentBends === null) {
+        throw new PerseonConfigError(
+            `Parameter ${name}.segmentBends must be an array of numbers`,
+            `${name}.segmentBends`,
+        )
+    }
     if (curve.segmentBends.length !== Math.max(0, curve.points.length - 1)) {
         throw new PerseonConfigError(`Parameter ${name}: segmentBends length must be points.length - 1`, name)
+    }
+    if (!Array.isArray(curve.points)) {
+        throw new PerseonConfigError(`Parameter ${name}.points must be an array of points`, `${name}.points`)
+    }
+    if (!Array.isArray(curve.segmentBends)) {
+        throw new PerseonConfigError(
+            `Parameter ${name}.segmentBends must be an array of numbers`,
+            `${name}.segmentBends`,
+        )
     }
 
     curve.points.forEach((point, index) => {
@@ -576,6 +612,7 @@ export const assertSpawnPosition = (
                 v.weight ?? 1,
                 PARAMETER_OPTION_DOMAINS.randomListWeight,
             )
+            assertObjectPresent(`${name}.values[${index}].value`, v.value, 'a point { x, y }')
             assertParameterDomain(`${name}.values[${index}].value.x`, v.value.x, domains.x)
             assertParameterDomain(`${name}.values[${index}].value.y`, v.value.y, domains.y)
         })
@@ -604,6 +641,7 @@ export const assertSpawnVector = (
                 v.weight ?? 1,
                 PARAMETER_OPTION_DOMAINS.randomListWeight,
             )
+            assertObjectPresent(`${name}.values[${index}].value`, v.value, 'a vector { angle, magnitude }')
             assertParameterDomain(`${name}.values[${index}].value.angle`, v.value.angle, domains.angle)
             assertParameterDomain(`${name}.values[${index}].value.magnitude`, v.value.magnitude, domains.magnitude)
         })
@@ -631,6 +669,7 @@ export const assertSpawnPoint = (
                 v.weight ?? 1,
                 PARAMETER_OPTION_DOMAINS.randomListWeight,
             )
+            assertObjectPresent(`${name}.values[${index}].value`, v.value, 'a point { x, y }')
             assertParameterDomain(`${name}.values[${index}].value.x`, v.value.x, domains.x)
             assertParameterDomain(`${name}.values[${index}].value.y`, v.value.y, domains.y)
         })
@@ -845,6 +884,7 @@ const MIN_POLYGON_POINTS = 3
 export const assertShapeArea = (name: string, area: ShapeArea) => {
     if (ParameterTypeChecker.isRectangleArea(area)) {
         const rect = area as RectangleArea
+        assertObjectPresent(`${name}.center`, rect.center, 'a point { x, y }')
         assertParameterDomain(`${name}.center.x`, rect.center.x, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.center.y`, rect.center.y, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.width`, rect.width, PARAMETER_OPTION_DOMAINS.areaSize)
@@ -854,6 +894,7 @@ export const assertShapeArea = (name: string, area: ShapeArea) => {
         }
     } else if (ParameterTypeChecker.isCapsuleArea(area)) {
         const capsule = area as CapsuleArea
+        assertObjectPresent(`${name}.center`, capsule.center, 'a point { x, y }')
         assertParameterDomain(`${name}.center.x`, capsule.center.x, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.center.y`, capsule.center.y, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.radius`, capsule.radius, PARAMETER_OPTION_DOMAINS.areaSize)
@@ -863,6 +904,7 @@ export const assertShapeArea = (name: string, area: ShapeArea) => {
         }
     } else if (ParameterTypeChecker.isRingArea(area)) {
         const ring = area as RingArea
+        assertObjectPresent(`${name}.center`, ring.center, 'a point { x, y }')
         assertParameterDomain(`${name}.center.x`, ring.center.x, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.center.y`, ring.center.y, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.innerRadius`, ring.innerRadius, PARAMETER_OPTION_DOMAINS.areaSize)
@@ -875,6 +917,7 @@ export const assertShapeArea = (name: string, area: ShapeArea) => {
         }
     } else if (ParameterTypeChecker.isCircleArea(area)) {
         const circle = area as CircleArea
+        assertObjectPresent(`${name}.center`, circle.center, 'a point { x, y }')
         assertParameterDomain(`${name}.center.x`, circle.center.x, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.center.y`, circle.center.y, PARAMETER_OPTION_DOMAINS.areaCoordinate)
         assertParameterDomain(`${name}.radius`, circle.radius, PARAMETER_OPTION_DOMAINS.areaSize)
@@ -896,6 +939,20 @@ export const assertShapeArea = (name: string, area: ShapeArea) => {
 }
 
 /**
+ * The source of a Linked or a gradient is read as text when it compiles, and a
+ * falsy one (left out, `null`, `''`, `0`, `false`) reads the scope's default
+ * source: that stays as it always loaded. Any other value that is not a string
+ * could not be read as text, and is refused here.
+ */
+const assertSourceParameterId = (name: string, sourceParameterId: unknown) => {
+    if (!sourceParameterId || typeof sourceParameterId === 'string') return
+    throw new PerseonConfigError(
+        `Parameter ${name}.sourceParameterId must be a string (got ${JSON.stringify(sourceParameterId)})`,
+        `${name}.sourceParameterId`,
+    )
+}
+
+/**
  * `targetDomain` is the domain of the parameter being driven — the transfer
  * curve's y axis outputs directly into it. The x axis is left permissive: it
  * lives in the source parameter's space, and the source is only resolved by id
@@ -907,6 +964,7 @@ export const assertParameterLinkRelation = (
     ownParameterIds?: string[],
     targetDomain?: NumericDomain,
 ) => {
+    assertSourceParameterId(name, value.sourceParameterId)
     if (ownParameterIds !== undefined && ownParameterIds.includes(value.sourceParameterId)) {
         throw new PerseonConfigError(
             `Parameter ${name}: a parameter cannot link to itself (sourceParameterId '${value.sourceParameterId}')`,
@@ -967,6 +1025,7 @@ export const assertColorGradientDefinition = (
     gradient: ColorGradientDefinition,
     ownParameterIds?: string[],
 ) => {
+    assertSourceParameterId(name, gradient.sourceParameterId)
     if (ownParameterIds !== undefined && ownParameterIds.includes(gradient.sourceParameterId)) {
         throw new PerseonConfigError(
             `Parameter ${name}: a color gradient cannot use itself as source (sourceParameterId '${gradient.sourceParameterId}')`,
@@ -1028,17 +1087,23 @@ export const assertParticleTexture = (name: string, texture: ParticleLayerOption
     }
 }
 
-/** The shape of a layer's region: whether the region exists is the caller's to check. */
-export const assertParticleRegionRef = (name: string, region: ParticleRegionRef) => {
-    if (region.behavior !== 'killInside' && region.behavior !== 'killOutside') {
-        throw new PerseonConfigError(`${name}.behavior must be 'killInside' or 'killOutside'`, `${name}.behavior`)
+/** The shape of a layer's `kill`: whether its region exists is the caller's to check. */
+export const assertKillOptions = (name: string, kill: KillOptions) => {
+    if (!kill || typeof kill !== 'object' || Array.isArray(kill)) {
+        throw new PerseonConfigError(`${name} must be an object with a regionId and a behavior`, name)
     }
-    if (typeof region.regionId !== 'string' || region.regionId.length === 0) {
+    if (kill.behavior !== 'inside' && kill.behavior !== 'outside') {
+        throw new PerseonConfigError(`${name}.behavior must be 'inside' or 'outside'`, `${name}.behavior`)
+    }
+    if (typeof kill.regionId !== 'string' || kill.regionId.length === 0) {
         throw new PerseonConfigError(`${name}.regionId must be a non-empty string`, `${name}.regionId`)
     }
 }
 
 export const assertParticleOptions = (label: string, particle: ParticleLayerOptions) => {
+    if (particle === undefined || particle === null) {
+        throw new PerseonConfigError(`${label} is required: a ParticleLayerOptions object`, label)
+    }
     // Particle Texture
     if (particle.texture === undefined || particle.texture === null) {
         throw new PerseonConfigError(`${label}.texture is required`, `${label}.texture`)
@@ -1060,9 +1125,10 @@ export const assertParticleOptions = (label: string, particle: ParticleLayerOpti
     if (particle.lifetime !== undefined) {
         assertSpawnNumber(`${label}.lifetime`, particle.lifetime, PARTICLE_OPTION_DOMAINS.lifetime, ['lifetime'])
     }
-    if (particle.region) {
-        assertParticleRegionRef(`${label}.region`, particle.region)
+    if (particle.kill !== undefined) {
+        assertKillOptions(`${label}.kill`, particle.kill)
     }
+    assertNoRegionKey(`${label}.region`, particle)
     if (particle.kinetics) {
         if (particle.kinetics.position) {
             assertSpawnPosition(
@@ -1249,6 +1315,20 @@ const assertNoNestedLocals = (name: string, options: object) => {
 }
 
 /**
+ * Earlier formats named the region that kills a layer's particles in
+ * `region`; it is now `kill`. A file that still carries the old key would
+ * otherwise load with its particles no longer killed by any region.
+ */
+const assertNoRegionKey = (name: string, options: object) => {
+    if ((options as { region?: unknown }).region !== undefined) {
+        throw new PerseonConfigError(
+            `${name}: a layer names the region that kills its particles in \`kill\`, with behavior 'inside' or 'outside' (ParticleLayerOptions.kill)`,
+            name,
+        )
+    }
+}
+
+/**
  * The version check every load runs before anything else. A file
  * from before the field existed declares none, and is format 1.
  */
@@ -1406,6 +1486,7 @@ export const assertParticleAnimationOptions = (options: ParticleAnimationOptions
             }
             assertParameterDomain(`${label}.strength`, pointForce.strength, POINT_FORCE_DOMAINS.strength)
             assertParameterDomain(`${label}.radius`, pointForce.radius, POINT_FORCE_DOMAINS.radius)
+            assertObjectPresent(`${label}.position`, pointForce.position, 'a point { x, y }')
             assertParameterDomain(`${label}.position.x`, pointForce.position.x, POINT_FORCE_DOMAINS.positionX)
             assertParameterDomain(`${label}.position.y`, pointForce.position.y, POINT_FORCE_DOMAINS.positionY)
         })
@@ -1479,10 +1560,10 @@ export const assertParticleLayerOptions = (
     declared?: DeclaredReferences,
 ) => {
     assertParticleOptions(label, particle)
-    if (particle.region && !declaredRegionIds.has(particle.region.regionId)) {
+    if (particle.kill !== undefined && !declaredRegionIds.has(particle.kill.regionId)) {
         throw new PerseonConfigError(
-            `${label}.region.regionId '${particle.region.regionId}' does not match any declared region`,
-            `${label}.region.regionId`,
+            `${label}.kill.regionId '${particle.kill.regionId}' does not match any declared region`,
+            `${label}.kill.regionId`,
         )
     }
     if (declared === undefined) return

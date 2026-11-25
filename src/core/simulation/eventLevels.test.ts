@@ -268,7 +268,7 @@ describe('the three levels', () => {
                         emission: { count: 1 },
                         particles: layer({
                             kinetics: { velocity: { angle: 0, magnitude: 100 } },
-                            region: { regionId: 'zone', behavior: 'killInside' },
+                            kill: { regionId: 'zone', behavior: 'inside' },
                             events: { entered: { particleTrigger: 'onRegionEnter' } },
                         }),
                     }),

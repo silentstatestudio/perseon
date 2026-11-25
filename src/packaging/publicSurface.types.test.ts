@@ -18,6 +18,7 @@ import type { AnimationDescription } from '../core/simulation/describeAnimation'
 import type { PerseonIntegration } from '../core/simulation/PerseonIntegration'
 import type { PerseonEvent, ParticleSnapshot, Unsubscribe } from '../core/types/events'
 import type { ParticleAnimationOptions } from '../core/types/animation'
+import type { KillBehavior, KillOptions } from '../core/types/regions'
 import type {
     PlaybackOptionPath,
     PlaybackOptionType,
@@ -36,6 +37,12 @@ import type { LocalParameterHandle } from '../core/simulation/LocalParameterHand
 import type { ParameterTypeChecker } from '../core/parameters/ParameterTypeChecker'
 import type { parseAnimationOptions } from '../core/serialization/parseAnimationOptions'
 import type { sanitizeName } from '../core/parameters/parameterValidation'
+import type {
+    validateAnimationOptions,
+    AnimationValidationIssue,
+    AnimationValidationResult,
+    ValidateAnimationOptions,
+} from '../core/serialization/validateAnimationOptions'
 
 /*
  * One assertion per name of the public surface table: the entry point exports it
@@ -103,6 +110,21 @@ same<Equal<V7.LayerOptionPath, LayerOptionPath>>()
 same<Equal<V8.LayerOptionType<LayerOptionPath>, LayerOptionType<LayerOptionPath>>>()
 same<Equal<V7.LayerOptionType<LayerOptionPath>, LayerOptionType<LayerOptionPath>>>()
 
+// The kill of a layer: the region that kills its particles, and where.
+same<Equal<V8.KillOptions, KillOptions>>()
+same<Equal<V7.KillOptions, KillOptions>>()
+same<Equal<V8.KillBehavior, KillBehavior>>()
+same<Equal<V7.KillBehavior, KillBehavior>>()
+// The names the kill had before are gone, with no alias.
+// @ts-expect-error renamed KillOptions
+export type V8HasParticleRegionRef = V8.ParticleRegionRef
+// @ts-expect-error renamed KillBehavior
+export type V8HasRegionBehavior = V8.RegionBehavior
+// @ts-expect-error renamed KillOptions
+export type V7HasParticleRegionRef = V7.ParticleRegionRef
+// @ts-expect-error renamed KillBehavior
+export type V7HasRegionBehavior = V7.RegionBehavior
+
 // `@silentstatestudio/perseon/core` and `@silentstatestudio/perseon`: the same without Pixi, plus the integration, the playback class and the render interfaces.
 same<Equal<InstanceType<(typeof Core)['PerseonIntegration']>, PerseonIntegration>>()
 same<Equal<InstanceType<(typeof Root)['PerseonIntegration']>, PerseonIntegration>>()
@@ -155,6 +177,12 @@ same<Has<typeof Authoring, 'PROBABILITY_CURVE_PRESETS'>>()
 same<Has<typeof Authoring, 'collectTextureSources'>>()
 same<Has<typeof Authoring, 'collectLayerTextureSources'>>()
 same<Has<typeof Authoring, 'collectTextureSourcesByLayer'>>()
+// The validator of a whole animation file, and the three types of its signature.
+same<Equal<typeof Authoring.validateAnimationOptions, typeof validateAnimationOptions>>()
+same<Equal<Authoring.AnimationValidationIssue, AnimationValidationIssue>>()
+same<Equal<Authoring.AnimationValidationResult, AnimationValidationResult>>()
+same<Equal<Authoring.ValidateAnimationOptions, ValidateAnimationOptions>>()
+same<Equal<Extract<Authoring.AnimationValidationResult, { ok: true }>['animation'], ParticleAnimationOptions>>()
 
 // `@silentstatestudio/perseon/testing`: the doubles, the parts they build, and nothing else.
 same<Equal<InstanceType<typeof Testing.FakeRenderer>, FakeRenderer>>()

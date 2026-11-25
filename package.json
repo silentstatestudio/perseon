@@ -1,6 +1,6 @@
 {
     "name": "@silentstatestudio/perseon",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "description": "Perseon Engine: a renderer-agnostic particle engine with PixiJS v7 and v8 adapters",
     "author": "Silent State Studio",
     "keywords": [
@@ -96,10 +96,17 @@
                 "default": "./dist/testing/index.cjs"
             }
         },
+        "./schema.json": "./schema/perseon-animation.schema.json",
         "./package.json": "./package.json"
     },
+    "bin": {
+        "perseon": "./bin/perseon.mjs"
+    },
     "files": [
+        "bin",
         "dist",
+        "schema",
+        "skills",
         "README.md",
         "CHANGELOG.md",
         "LICENSE.md"
@@ -130,6 +137,7 @@
         "@eslint/js": "^10.0.1",
         "@types/node": "^24.13.3",
         "@vitest/coverage-v8": "^2.1.9",
+        "ajv": "^8.20.0",
         "eslint": "^10.8.0",
         "eslint-config-prettier": "^10.1.8",
         "pixi-v7": "npm:pixi.js@^7.4.3",
@@ -137,6 +145,7 @@
         "pixi.js": "^8.14.3",
         "prettier": "^3.9.6",
         "rimraf": "^6.0.1",
+        "ts-json-schema-generator": "^2.9.0",
         "tsup": "^8.3.5",
         "typescript": "^5.6.3",
         "typescript-eslint": "^8.65.0",

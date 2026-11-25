@@ -117,6 +117,8 @@ const AUTHORING = [
     'isParticleEventTrigger',
     'isValidEventName',
     'sanitizeName',
+    // The check of a whole animation file, as the engine loads it.
+    'validateAnimationOptions',
 ]
 
 const TESTING = ['FakeParticleGroup', 'FakeRenderNode', 'FakeRenderer', 'FakeTicker']
@@ -134,7 +136,7 @@ const INTERNAL = [
     'assertColorValue',
     'assertEventBindings',
     'assertParticleTexture',
-    'assertParticleRegionRef',
+    'assertKillOptions',
     'assertParticleAnimationOptions',
     'LIMIT_STRATEGIES',
     'SPAWN_STRATEGIES',

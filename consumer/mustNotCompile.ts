@@ -13,6 +13,7 @@ import type {
     IRenderer,
     ParameterInitOptions,
     ParticleAnimationOptions,
+    ParticleLayerOptions,
     PerseonIntegration,
 } from '@silentstatestudio/perseon'
 
@@ -72,6 +73,8 @@ export class ClashesWithBornX extends ParticleItem {
 export class ClashesWithBornY extends ParticleItem {
     public bornY = 0
 }
+// @ts-expect-error a layer names the region that kills its particles in kill, not in region
+export const oldKey: ParticleLayerOptions = { texture: 'spark', region: { regionId: 'zone', behavior: 'killInside' } }
 // @ts-expect-error the extra parameters of the constructor are how an integration builds an animation
 new PerseonAnimation(animation, renderer, undefined, () => undefined)
 // A hook's emitter and generator are narrow: what the engine's own objects carry beyond them is not there.

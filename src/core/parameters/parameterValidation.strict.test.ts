@@ -29,7 +29,7 @@ const modulated = { base: 1, modifiers: [] }
 
 const animationOf = (root: Record<string, unknown> = {}, emitter: Record<string, unknown> = {}) =>
     ({
-        formatVersion: 2,
+        formatVersion: 3,
         globalParameters: [global],
         emitters: [{ particles: { texture: 't' }, ...emitter }],
         ...root,

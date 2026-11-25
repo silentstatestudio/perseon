@@ -38,7 +38,7 @@ describe('E9: the coins fly to the counter', () => {
                         particles: layer({
                             lifetime: 100,
                             externalForces: { pointForceFactors: { toCounter: 1 } },
-                            region: { regionId: 'counter', behavior: 'killInside' },
+                            kill: { regionId: 'counter', behavior: 'inside' },
                             events: { arrived: { particleTrigger: 'onRegionEnter' } },
                         }),
                     }),

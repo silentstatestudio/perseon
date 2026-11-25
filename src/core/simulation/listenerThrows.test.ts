@@ -125,9 +125,9 @@ describe('region crossing listener that throws', () => {
                     particles: layer({
                         lifetime: 100,
                         kinetics: { velocity: { angle: 0, magnitude: 1000 } },
-                        region: {
+                        kill: {
                             regionId: 'zone',
-                            behavior: trigger === 'onRegionExit' ? 'killOutside' : 'killInside',
+                            behavior: trigger === 'onRegionExit' ? 'outside' : 'inside',
                         },
                         events: { crossed: { particleTrigger: trigger } },
                     }),

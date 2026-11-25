@@ -51,7 +51,7 @@ interface Rule {
 const RULES: readonly Rule[] = [
     {
         name: 'task codes',
-        pattern: /\b(?:RT|RV|ED|REL|LIB|ECO|GPU|ARN|FUT)-\d+[a-z]?\b|§/g,
+        pattern: /\b(?:RT|RV|ED|REL|LIB|ECO|GPU|ARN|FUT|RK)-\d+[a-z]?\b|§/g,
         why: 'A code of the project’s own planning means nothing to an outside reader.',
     },
     {
@@ -112,13 +112,24 @@ interface Finding {
     readonly matched: string
 }
 
+/** The `Required Notice:` line of the license, the one line copied verbatim, holder's name included. */
+const REQUIRED_NOTICE = readFileSync(join(PACKAGE_ROOT, 'LICENSE.md'), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('Required Notice:'))
+
+/** Whether `line` is the license's notice, as a comment may hold it (after spaces and `*`), and nothing else. */
+const isRequiredNotice = (line: string): boolean =>
+    REQUIRED_NOTICE.length === 1 && line.replace(/^[\s*]*/, '').trimEnd() === REQUIRED_NOTICE[0]
+
 /** Every match of `rule` in `text`, as `file:line` and the matched text. */
 const findings = (rule: Rule, file: string, text: string): Finding[] =>
     text.split(/\r?\n/).flatMap((line, index) =>
-        Array.from(line.matchAll(rule.pattern)).map((match) => ({
-            location: `${file}:${index + 1}`,
-            matched: `${match[0]}  | ${line.trim().slice(0, 140)}`,
-        })),
+        isRequiredNotice(line)
+            ? []
+            : Array.from(line.matchAll(rule.pattern)).map((match) => ({
+                  location: `${file}:${index + 1}`,
+                  matched: `${match[0]}  | ${line.trim().slice(0, 140)}`,
+              })),
     )
 
 describe('source text of the package', () => {
@@ -134,6 +145,14 @@ describe('source text of the package', () => {
         expect(files.some((file) => file.startsWith('src/bench/'))).toBe(false)
         expect(files.some((file) => file.startsWith('node_modules/'))).toBe(false)
         expect(relative(PACKAGE_ROOT, join(PACKAGE_ROOT, 'src'))).toBe('src')
+    })
+
+    it('lets through the license notice only as the license writes it', () => {
+        expect(REQUIRED_NOTICE).toHaveLength(1)
+        const spanish = RULES.find((rule) => rule.name === 'Spanish') as Rule
+        expect(findings(spanish, 'a.ts', ` * ${REQUIRED_NOTICE[0]}`)).toEqual([])
+        expect(findings(spanish, 'a.ts', ` * ${REQUIRED_NOTICE[0]} and more`).length).toBeGreaterThan(0)
+        expect(findings(spanish, 'a.ts', ' * Required Notice: ñandú')).toHaveLength(2)
     })
 
     it.each(RULES.map((rule) => [rule.name, rule] as const))('has no %s', (_name, rule) => {

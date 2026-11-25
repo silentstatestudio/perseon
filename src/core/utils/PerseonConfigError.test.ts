@@ -13,7 +13,7 @@ import {
     assertParameterDomain,
     assertParameterLinkRelation,
     assertParticleAnimationOptions,
-    assertParticleRegionRef,
+    assertKillOptions,
     assertParticleTexture,
     assertShapeArea,
     assertSpawnNumber,
@@ -153,10 +153,10 @@ describe('the load asserts throw PerseonConfigError with a path, one family each
         expect(error.path.startsWith('texture')).toBe(true)
     })
 
-    test('region reference: a behavior that does not exist', () => {
-        const error = caught(() => assertParticleRegionRef('region', { regionId: 'r', behavior: 'bounce' } as never))
-        expect(error.message).toBe("region.behavior must be 'killInside' or 'killOutside'")
-        expect(error.path.startsWith('region')).toBe(true)
+    test('kill: a behavior that does not exist', () => {
+        const error = caught(() => assertKillOptions('kill', { regionId: 'r', behavior: 'bounce' } as never))
+        expect(error.message).toBe("kill.behavior must be 'inside' or 'outside'")
+        expect(error.path).toBe('kill.behavior')
     })
 
     test('event bindings: a trigger that does not exist', () => {
@@ -169,7 +169,7 @@ describe('the load asserts throw PerseonConfigError with a path, one family each
 
     test('format version: a file without one', () => {
         const error = caught(() => assertFormatVersion({}))
-        expect(error.message).toMatch(/ParticleAnimationOptions\.formatVersion: expected 2, the file declares none/)
+        expect(error.message).toMatch(/ParticleAnimationOptions\.formatVersion: expected 3, the file declares none/)
         expect(error.path).toContain('formatVersion')
     })
 
@@ -197,7 +197,7 @@ describe('the load asserts throw PerseonConfigError with a path, one family each
 
     test('whole animation: an invalid region carries the region in its path', () => {
         const options = {
-            formatVersion: 2,
+            formatVersion: 3,
             regions: [{ id: 'water', area: { nonsense: 1 } }],
             emitters: [{ emission: { rate: 1 }, particles: { texture: 't', lifetime: 1 } }],
         } as unknown as ParticleAnimationOptions
@@ -212,7 +212,7 @@ describe('load errors outside the asserts throw PerseonConfigError too', () => {
 
     const withLayer = (particles: unknown) =>
         ({
-            formatVersion: 2,
+            formatVersion: 3,
             emitters: [{ emission: { rate: 1 }, particles }],
         }) as unknown as ParticleAnimationOptions
 
@@ -225,7 +225,7 @@ describe('load errors outside the asserts throw PerseonConfigError too', () => {
 
     test('an animation without emitters', () => {
         const error = caught(() =>
-            createAnimationData({ formatVersion: 2, emitters: [] } as ParticleAnimationOptions, 'PerseonAnimation'),
+            createAnimationData({ formatVersion: 3, emitters: [] } as ParticleAnimationOptions, 'PerseonAnimation'),
         )
         expect(error.message).toMatch(/`emitters` must declare at least one/)
         expect(error.path).toBe('ParticleAnimationOptions.emitters')

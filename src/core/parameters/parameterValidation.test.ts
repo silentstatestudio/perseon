@@ -62,7 +62,7 @@ const makePointForce = (overrides: Partial<PointForceConfig> = {}): PointForceCo
 // The validator ignores renderer/ParticleClass, so stubs are fine.
 const buildEngineOptions = (rest: Partial<ParticleAnimationOptions> = {}): ParticleAnimationOptions =>
     ({
-        formatVersion: 2,
+        formatVersion: 3,
         renderer: new FakeRenderer(),
         ParticleClass: ParticleItem,
         particles: { texture: '__test_texture__', lifetime: 1 } as ParticleLayerOptions,
@@ -913,7 +913,7 @@ describe('references, through the full load', () => {
     const load = (parts: Parts = {}) =>
         new PerseonAnimation(
             {
-                formatVersion: 2,
+                formatVersion: 3,
                 ...parts.animation,
                 emitters: [{ ...parts.emitter, particles: layer(parts.layer) }],
             } as never,
@@ -983,8 +983,17 @@ describe('references, through the full load', () => {
     })
 
     test('a layer region that is not declared is rejected, naming it; a declared one loads', () => {
-        const ref = (regionId: string) => ({ region: { regionId, behavior: 'killInside' } })
+        const ref = (regionId: string) => ({ kill: { regionId, behavior: 'inside' } })
         expect(() => load({ layer: ref('ghost'), animation: { regions: [region] } })).toThrow(/regionId 'ghost'/)
         expect(() => load({ layer: ref('zone'), animation: { regions: [region] } })).not.toThrow()
+    })
+
+    test('a layer that still names its region in `region` is rejected, also next to `kill`', () => {
+        const old = { region: { regionId: 'zone', behavior: 'killInside' } }
+        const message =
+            "emitters[0].particles.region: a layer names the region that kills its particles in `kill`, with behavior 'inside' or 'outside' (ParticleLayerOptions.kill)"
+        expect(() => load({ layer: old, animation: { regions: [region] } })).toThrow(message)
+        const both = { ...old, kill: { regionId: 'zone', behavior: 'inside' } }
+        expect(() => load({ layer: both, animation: { regions: [region] } })).toThrow(message)
     })
 })

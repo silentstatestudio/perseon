@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import type {
     EmitterEventBindings,
+    KillOptions,
     ModulatableNumber,
     ParticleEventBindings,
     ParticleBlendMode,
     ParticleLimitStrategy,
-    ParticleRegionRef,
     ParticleSpawnStrategy,
     PointForceConfig,
     PointForceFalloff,
@@ -253,9 +253,14 @@ describe('LayerOptionPath / LayerOptionType', () => {
         expectTrue<Equal<LayerOptionType<'alpha.maxVelocity'>, number>>()
     })
 
-    test('region and event bindings give their records', () => {
-        expectTrue<Equal<LayerOptionType<'region'>, ParticleRegionRef>>()
+    test('kill and event bindings give their records', () => {
+        expectTrue<Equal<LayerOptionType<'kill'>, KillOptions>>()
         expectTrue<Equal<LayerOptionType<'events'>, ParticleEventBindings>>()
+    })
+
+    test('the region that kills is `kill`: `region` is no longer a layer path', () => {
+        expectTrue<Extends<'kill', LayerOptionPath>>()
+        expectFalse<Extends<'region', LayerOptionPath>>()
     })
 
     test('the documented paths are in the union', () => {

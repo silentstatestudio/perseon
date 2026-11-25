@@ -10,7 +10,7 @@ const world = { name: 'world' }
 
 /** A one-shot: two particles, both dead well inside one second. */
 const oneShot = (overrides: Partial<ParticleAnimationOptions> = {}): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [{ id: 'a', emission: { count: 2 }, particles: { texture: textureSource, lifetime: 0.2 } }],
     ...overrides,
 })
@@ -56,7 +56,7 @@ describe('PerseonAnimation compiles once and plays many times', () => {
 
         const animation = new PerseonAnimation(
             {
-                formatVersion: 2,
+                formatVersion: 3,
                 emitters: [
                     {
                         id: 'a',
@@ -96,7 +96,7 @@ describe('PerseonAnimation compiles once and plays many times', () => {
         const build = () =>
             new PerseonAnimation(
                 {
-                    formatVersion: 2,
+                    formatVersion: 3,
                     randomness: { seed: 4242 },
                     emitters: [
                         {
@@ -160,14 +160,14 @@ describe('where a playback is mounted', () => {
 describe('an animation is validated when it is built', () => {
     test('a particle naming a region that does not exist is rejected at build', () => {
         const withMissingRegion = (): ParticleAnimationOptions => ({
-            formatVersion: 2,
+            formatVersion: 3,
             emitters: [
                 {
                     id: 'a',
                     emission: { count: 1 },
                     particles: {
                         texture: textureSource,
-                        region: { regionId: 'nowhere', behavior: 'killOutside' },
+                        kill: { regionId: 'nowhere', behavior: 'outside' },
                     },
                 },
             ],
@@ -180,7 +180,7 @@ describe('an animation is validated when it is built', () => {
 
     test('an out-of-domain particle parameter is rejected at build', () => {
         const badLifetime = (): ParticleAnimationOptions => ({
-            formatVersion: 2,
+            formatVersion: 3,
             emitters: [
                 {
                     id: 'a',
@@ -198,7 +198,7 @@ describe('an animation is validated when it is built', () => {
     test('a declared region is accepted, and the animation plays', () => {
         const animation = new PerseonAnimation(
             {
-                formatVersion: 2,
+                formatVersion: 3,
                 regions: [{ id: 'box', area: { center: { x: 0, y: 0 }, width: 100, height: 100 } }],
                 emitters: [
                     {
@@ -207,7 +207,7 @@ describe('an animation is validated when it is built', () => {
                         particles: {
                             texture: textureSource,
                             lifetime: 0.2,
-                            region: { regionId: 'box', behavior: 'killOutside' },
+                            kill: { regionId: 'box', behavior: 'outside' },
                         },
                     },
                 ],
@@ -305,7 +305,7 @@ describe('what pooling must not break', () => {
     test('a reused playback gets a fresh derived seed', () => {
         const animation = new PerseonAnimation(
             {
-                formatVersion: 2,
+                formatVersion: 3,
                 randomness: { seed: 4242 },
                 emitters: [
                     {
@@ -411,7 +411,7 @@ describe('what pooling must not break', () => {
 
 /** A 'playback'-scope Range that the particle rotation reads, so a session has something to draw. */
 const playbackRangeConfig = (overrides: Record<string, unknown> = {}) => ({
-    formatVersion: 2 as const,
+    formatVersion: 3 as const,
     localParameters: [
         {
             id: 'p',

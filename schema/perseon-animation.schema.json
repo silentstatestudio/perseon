@@ -1,0 +1,1748 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "https://perseon.dev/schema/perseon-animation-v3.schema.json",
+    "title": "Perseon animation",
+    "description": "Shape of a Perseon animation file (format 3). A file that passes this schema can still be refused when it loads: number ranges, unique ids, name rules and references between parts (regions named by `kill`, events, linked sources, parameter ids) are checked by `validateAnimationOptions` from `@silentstatestudio/perseon/authoring`, or by `npx @silentstatestudio/perseon validate`.",
+    "type": "object",
+    "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "The address of this schema, for editors that read it from the file. The engine ignores it."
+        },
+        "formatVersion": {
+            "const": 3,
+            "description": "Format of this file: `ANIMATION_FORMAT_VERSION`. Mandatory."
+        },
+        "emitters": {
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/EmitterOptions"
+            },
+            "description": "One or more emitters, rendered in declaration order.",
+            "minItems": 1
+        },
+        "regions": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/RegionOptions"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RegionOptions"
+                    }
+                }
+            ],
+            "description": "Named areas, shared by every emitter. A particle layer uses one by naming it in `ParticleLayerOptions.kill`, picking an `inside` / `outside` behavior. Pass a single `RegionOptions` or an array. When omitted (or when a layer declares no `kill`), only `lifetime` decides when a particle dies."
+        },
+        "events": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            },
+            "description": "Event names registered on this engine. Names are unique identities: both `EmitterOptions.eventBindings` and `ParticleLayerOptions.events` reference them, and the engine dispatches them to the listeners of `on`.\n\nRegistration is what makes a name live — binding a name absent from this list is inert. Manage the registry at runtime with `addEventName` / `removeEventName` / `hasEvent`."
+        },
+        "pointForces": {
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/PointForceConfig"
+            },
+            "description": "Reusable positional external forces (attractors / repellers). Declared once for the animation and offered to every particle: a particle is affected by one only when it carries a matching `externalForces.pointForceFactors[id]` sensitivity factor."
+        },
+        "externalForces": {
+            "$ref": "#/definitions/ExternalForcesOptions",
+            "description": "Gravity / damping / wind, shared by every emitter."
+        },
+        "globalParameters": {
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/GlobalParameterOption"
+            },
+            "description": "Values the game sets (`setGlobalParameter`). Each one holds its `value` until then."
+        },
+        "localParameters": {
+            "type": "array",
+            "items": {
+                "$ref": "#/definitions/CustomParameterOption"
+            },
+            "description": "The animation's locals, declared once for every emitter and layer. Their `sampleScope` says when they are drawn; names are shared with the globals."
+        },
+        "randomness": {
+            "$ref": "#/definitions/AnimationRandomnessOptions",
+            "description": "Seeding of the animation's own RNG, which samples the `'playback'` locals."
+        },
+        "performance": {
+            "$ref": "#/definitions/PerformanceOptions",
+            "description": "Frame-rate cap for the whole simulation."
+        }
+    },
+    "required": [
+        "formatVersion",
+        "emitters"
+    ],
+    "additionalProperties": false,
+    "definitions": {
+        "AnimationRandomnessOptions": {
+            "type": "object",
+            "properties": {
+                "seed": {
+                    "type": "number",
+                    "description": "Fixed seed for animation-scope sampling. With one, the animation replays identically and `reset()` returns to it; without one, a fresh random seed is drawn when the engine is constructed and a reset keeps rolling forward."
+                }
+            },
+            "additionalProperties": false,
+            "description": "Randomness of the animation itself — what drives the sampling of its `'playback'` locals. Emitters seed themselves separately (`EmitterOptions.randomness`)."
+        },
+        "CapacityOptions": {
+            "type": "object",
+            "properties": {
+                "maxAlive": {
+                    "type": "number",
+                    "description": "Maximum number of particles that can exist simultaneously"
+                },
+                "limitStrategy": {
+                    "$ref": "#/definitions/ParticleLimitStrategy",
+                    "description": "Strategy to apply when the pool is full"
+                },
+                "initialPoolSize": {
+                    "type": "number",
+                    "description": "Initial number of particles to create in the pool"
+                }
+            },
+            "required": [
+                "maxAlive"
+            ],
+            "additionalProperties": false,
+            "description": "How many particles an emitter may have alive at once, and what happens when it reaches the limit."
+        },
+        "CapsuleArea": {
+            "type": "object",
+            "properties": {
+                "center": {
+                    "$ref": "#/definitions/PointValue",
+                    "description": "Center of the capsule, in pixels."
+                },
+                "radius": {
+                    "type": "number",
+                    "description": "Radius of the round ends and half the width of the body, in pixels."
+                },
+                "length": {
+                    "type": "number",
+                    "description": "Total length from end to end, caps included, in pixels. At `2 * radius` or less it is a circle."
+                },
+                "rotation": {
+                    "type": "number",
+                    "description": "In radians."
+                }
+            },
+            "required": [
+                "center",
+                "radius",
+                "length"
+            ],
+            "additionalProperties": false,
+            "description": "A capsule (pill): a segment widened by `radius`, with a round cap at each end."
+        },
+        "CircleArea": {
+            "type": "object",
+            "properties": {
+                "center": {
+                    "$ref": "#/definitions/PointValue",
+                    "description": "Center of the circle, in pixels."
+                },
+                "radius": {
+                    "type": "number",
+                    "description": "Radius, in pixels, 0 or more. In a config a negative radius is a `PerseonConfigError`; through `option().set` it is clipped to 0."
+                }
+            },
+            "required": [
+                "center",
+                "radius"
+            ],
+            "additionalProperties": false,
+            "description": "A filled circle."
+        },
+        "ColorGradientDefinition": {
+            "type": "object",
+            "properties": {
+                "stops": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ColorStop"
+                    },
+                    "description": "The gradient, as `[position, color]` pairs in non-decreasing order of position: the position is a value of the source, in its own units, and the color a `0xRRGGBB` number."
+                },
+                "sourceParameterId": {
+                    "type": "string",
+                    "description": "The source whose value is the position: `lifeProgress` for a color over the particle's life."
+                }
+            },
+            "required": [
+                "stops",
+                "sourceParameterId"
+            ],
+            "additionalProperties": false,
+            "description": "A color that follows a parameter: the live value of the source picks a position on the gradient, on every frame."
+        },
+        "ColorOptions": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "$ref": "#/definitions/SpawnColor",
+                    "description": "The tint, multiplied with the texture: a `0xRRGGBB` number, one of a list, a random color of a gradient frozen at birth, or a gradient that follows a parameter such as `lifeProgress`."
+                }
+            },
+            "additionalProperties": false,
+            "description": "The color of a particle."
+        },
+        "ColorRandomRange": {
+            "type": "object",
+            "properties": {
+                "stops": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ColorStop"
+                    },
+                    "description": "The gradient to pick from, as `[position, color]` pairs."
+                },
+                "distribution": {
+                    "$ref": "#/definitions/CurveDefinition",
+                    "description": "How likely each position of the gradient is to be picked: x is the position (0 to 1), y the relative probability. Absent, every position is as likely as any other."
+                },
+                "distributionKind": {
+                    "$ref": "#/definitions/ProbabilityCurveKind",
+                    "description": "Which preset `distribution` is, or `custom`. The engine reads `distribution`, not this."
+                }
+            },
+            "required": [
+                "stops"
+            ],
+            "additionalProperties": false,
+            "description": "A gradient the particle samples ONCE at spawn to freeze a random color for its whole life. `stops` positions are normalized to [0,1]; a random position `x∈[0,1]` is drawn (optionally biased by `distribution`) and mapped through the gradient. Distinguished from `ColorGradientDefinition` by the absence of `sourceParameterId` (that one re-samples every frame against a live source)."
+        },
+        "ColorStop": {
+            "type": "array",
+            "items": {
+                "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "One stop of a gradient: `[position, color]`. The color is a `0xRRGGBB` number. The position is from 0 to 1 in a `ColorRandomRange`, and in the source parameter's own units in a `ColorGradientDefinition`. Stops go in non-decreasing order of position."
+        },
+        "CurveDefinition": {
+            "type": "object",
+            "properties": {
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "x": {
+                                "type": "number",
+                                "description": "Position along the curve's horizontal axis: the input."
+                            },
+                            "y": {
+                                "type": "number",
+                                "description": "The curve's value at `x`: the output."
+                            }
+                        },
+                        "required": [
+                            "x",
+                            "y"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The points the curve passes through. Read in order of x."
+                },
+                "segmentBends": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "description": "One number per segment between two consecutive points, from -1 to 1: 0 is a straight line, and the sign says to which side the segment bends."
+                }
+            },
+            "required": [
+                "points",
+                "segmentBends"
+            ],
+            "additionalProperties": false,
+            "description": "A curve through points: for an x, it gives a y. What x and y measure depends on where the curve is used (a transfer function, a probability, a waveform)."
+        },
+        "CustomParameterOption": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Public name, unique among the animation's globals and locals."
+                },
+                "type": {
+                    "$ref": "#/definitions/CustomParameterType",
+                    "description": "`'continuous'` (any number of the domain), `'discrete'` (whole numbers) or `'label'` (one of a list of names)."
+                },
+                "label": {
+                    "type": "string",
+                    "description": "The name a tool shows for it."
+                },
+                "domain": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/NumericDomain"
+                        },
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    ],
+                    "description": "The range of a number, or the names of a `'label'` parameter."
+                },
+                "value": {
+                    "$ref": "#/definitions/CustomParameterValue",
+                    "description": "The value, in any of the four modes: Fixed, Range, List or Linked."
+                },
+                "sampleScope": {
+                    "$ref": "#/definitions/CustomParameterSampleScope",
+                    "description": "Sampling scope for Range / Random list values. Default `'playback'`."
+                }
+            },
+            "required": [
+                "id",
+                "type",
+                "label",
+                "domain",
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "A local parameter: a value declared by the animation that other values can follow."
+        },
+        "CustomParameterSampleScope": {
+            "type": "string",
+            "enum": [
+                "playback",
+                "emitter",
+                "particle"
+            ],
+            "description": "When a local parameter's Range / Random list value is drawn.\n\n- `'playback'` (default): once per play session, when the playback starts or   resets, with the playback's RNG.\n- `'emitter'`: once per emission cycle, by each emitter that reads it, with   that emitter's RNG.\n- `'particle'`: once per particle, at birth, by each layer that reads it.\n\nOnly the emitters and layers that read a local draw it (`readersOf`), so an unread local consumes no randomness. Has no effect on Fixed or Linked values: Fixed ones never draw, and Linked ones are evaluated every frame."
+        },
+        "CustomParameterType": {
+            "type": "string",
+            "enum": [
+                "continuous",
+                "discrete",
+                "label"
+            ],
+            "description": "What a custom parameter holds: `'continuous'` (any number of its domain), `'discrete'` (whole numbers) or `'label'` (one of a list of names)."
+        },
+        "CustomParameterValue": {
+            "anyOf": [
+                {
+                    "type": "number"
+                },
+                {
+                    "$ref": "#/definitions/RandomValueRange"
+                },
+                {
+                    "$ref": "#/definitions/RandomValueListOfNumber"
+                },
+                {
+                    "$ref": "#/definitions/ParameterLinkRelation"
+                }
+            ],
+            "description": "Allowed shapes for `CustomParameterOption.value`.\n\n- `number` (Fixed): a constant scalar. Backwards-compatible with   the original API; existing callers passing a plain number keep   working unchanged.\n- `RandomValueRange` (Range): min / max with optional distribution   curve. Sampled at the scope's re-sample moment (see   `CustomParameterSampleScope`).\n- `RandomValueList<number>` (Random list): weighted list with a   selection mode (ordered / shuffle / random). Same sampling   timing as Range.\n- `ParameterLinkRelation` (Linked): expression tying this   parameter's value to another source through a transfer curve.   Evaluated per frame against the live source."
+        },
+        "EmissionOptions": {
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Seconds a rate cycle lasts. Absent or 0, it never ends by itself. Not read by a burst."
+                },
+                "count": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read."
+                },
+                "rate": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Particles born per second."
+                },
+                "spawnStrategy": {
+                    "$ref": "#/definitions/ParticleSpawnStrategy",
+                    "description": "Where a new particle is drawn among the live ones of its layer. Defaults to `'back'`."
+                }
+            },
+            "additionalProperties": false,
+            "description": "One emission cycle. Two shapes: a burst (`count` above 0) spawns `count` particles at once and ends; a rate spawns `rate` particles per second for `duration` seconds. Each number is drawn again when a cycle starts."
+        },
+        "EmitterEventBinding": {
+            "type": "object",
+            "properties": {
+                "emitterTrigger": {
+                    "$ref": "#/definitions/EmitterEventTrigger",
+                    "description": "The emitter lifecycle moment that fires the event: `'onEmitStart'`, `'onEmitStop'` or `'onFinished'`."
+                }
+            },
+            "required": [
+                "emitterTrigger"
+            ],
+            "additionalProperties": false,
+            "description": "An emitter's binding of one registered event name to one of its triggers."
+        },
+        "EmitterEventBindings": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/definitions/EmitterEventBinding"
+            },
+            "description": "`EmitterOptions.eventBindings` — registered event name → the trigger that fires it."
+        },
+        "EmitterEventTrigger": {
+            "type": "string",
+            "enum": [
+                "onEmitStart",
+                "onEmitStop",
+                "onFinished"
+            ],
+            "description": "A lifecycle moment an emitter can bind an event to: one of `EMITTER_EVENT_TRIGGERS`."
+        },
+        "EmitterOptions": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Stable identifier for this emitter, supplied by the host (e.g. the editor's emitter id). Exposed via `Emitter.id`, and how `PerseonPlayback.getEmitter` and `randomness.parentEmitterId` address it."
+                },
+                "visible": {
+                    "type": "boolean",
+                    "description": "Whether this emitter is drawn when its playback is built or comes back from its pool. Defaults to `true`. Hidden, it still spawns, simulates, counts and fires its events. Live: `Emitter.visible`."
+                },
+                "particles": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/RandomValueListOfParticleLayerOptions"
+                        },
+                        {
+                            "$ref": "#/definitions/ParticleLayerOptions"
+                        }
+                    ],
+                    "description": "One or more Particle Layers. The pool, live list, and order strategy do not differentiate between layers — they operate over the union."
+                },
+                "eventBindings": {
+                    "$ref": "#/definitions/EmitterEventBindings",
+                    "description": "This emitter's bindings: registered event name → the emitter trigger that fires it (`onEmitStart`, `onEmitStop` or `onFinished`). The names themselves are registered on the engine (`ParticleAnimationOptions.events`)."
+                },
+                "capacity": {
+                    "$ref": "#/definitions/CapacityOptions",
+                    "description": "Pool capacity for this emitter. Does not differentiate by layer."
+                },
+                "emission": {
+                    "$ref": "#/definitions/EmissionOptions",
+                    "description": "How and when the emitter spawns particles: burst or rate, and how long it lasts."
+                },
+                "initialState": {
+                    "$ref": "#/definitions/InitialStateOptions",
+                    "description": "What the emitter has already simulated by the time it is first shown: warm-up time and a minimum live count."
+                },
+                "playback": {
+                    "$ref": "#/definitions/PlaybackOptions",
+                    "description": "The emitter's cycle: the delay before it starts and how many times, and how often, it repeats."
+                },
+                "randomness": {
+                    "$ref": "#/definitions/RandomnessOptions",
+                    "description": "The emitter's random seed. Absent, it inherits the animation's seeding."
+                },
+                "performance": {
+                    "$ref": "#/definitions/PerformanceOptions",
+                    "description": "Limits on how much simulation work the emitter does per second and while warming up."
+                }
+            },
+            "required": [
+                "particles"
+            ],
+            "additionalProperties": false,
+            "description": "Configuration for one emitter of a `PerseonPlayback`.\n\nAn emitter owns its emission cycle, its particle pool and its Particle Layers. Everything shared by the animation — regions, event names, point forces, external forces, global parameters, the renderer and the clock — belongs to the engine (`ParticleAnimationOptions`).\n\nMulti-layer: declare one or more particle parameter sets in `particles`. Each one becomes a `ParticleLayer` with its own render group and blend mode, and on spawn the `RandomValueList`'s `selectionMode` (`ordered` | `shuffle` | `random` with optional weights) picks which layer the particle is born into."
+        },
+        "ExternalForcesFactorOptions": {
+            "type": "object",
+            "properties": {
+                "gravityFactor": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "Global gravitational acceleration factor. Without it, 0: the gravity does not reach the particle"
+                },
+                "dampingFactor": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "Global movement damping coefficient factor (opposes movement). Without it, 0: no damping"
+                },
+                "windFactor": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "Global wind force factor applied to particles. Without it, 0: the wind does not reach the particle"
+                },
+                "pointForceFactors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModulatableNumber"
+                    },
+                    "description": "Per-particle sensitivity to each global point force, keyed by the point force's `id`. A particle is affected by a point force only when it carries a factor entry for it. Uses the same value system as the other factors (Fixed / Range / List / Linked / Modifiers)."
+                }
+            },
+            "additionalProperties": false,
+            "description": "How strongly the particles of a layer feel each external force: a multiplier per force, each in the value system of any other numeric parameter."
+        },
+        "ExternalForcesOptions": {
+            "type": "object",
+            "properties": {
+                "gravity": {
+                    "type": "number",
+                    "description": "Global gravitational acceleration"
+                },
+                "damping": {
+                    "type": "number",
+                    "description": "Global movement damping coefficient (opposes movement)"
+                },
+                "wind": {
+                    "$ref": "#/definitions/VectorValue",
+                    "description": "Global wind force applied to particles"
+                }
+            },
+            "additionalProperties": false,
+            "description": "The uniform forces of a playback: gravity, damping and wind. A particle feels each one only through the matching factor of its layer (`ExternalForcesFactorOptions`)."
+        },
+        "GlobalParameterOption": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Public name: what the game and every `sourceParameterId` address it by."
+                },
+                "type": {
+                    "$ref": "#/definitions/CustomParameterType",
+                    "description": "`'continuous'` (any number of the domain), `'discrete'` (whole numbers) or `'label'` (one of a list of names)."
+                },
+                "label": {
+                    "type": "string",
+                    "description": "The name a tool shows for it."
+                },
+                "domain": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/NumericDomain"
+                        },
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    ],
+                    "description": "The range of a number, or the names of a `'label'` parameter."
+                },
+                "value": {
+                    "type": "number",
+                    "description": "Default value; the label index for a `'label'` global."
+                }
+            },
+            "required": [
+                "id",
+                "type",
+                "label",
+                "domain",
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "A value the game sets (`setGlobalParameter`). Just one value, without modes: anything that draws or follows a source is a local linked to it."
+        },
+        "InitialStateOptions": {
+            "type": "object",
+            "properties": {
+                "simulateTime": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Seconds simulated inside `start()`, before the first frame is shown: the warm-up."
+                },
+                "ensureAliveCount": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`."
+                }
+            },
+            "additionalProperties": false,
+            "description": "What an emitter has already done by the time it is first shown."
+        },
+        "KillBehavior": {
+            "type": "string",
+            "enum": [
+                "inside",
+                "outside"
+            ],
+            "description": "Where a layer's particles die relative to the area of the region named in its `kill`:\n- `inside`: the particle dies as soon as it touches the area, that is, as soon as its   center or any corner of its bounding box is inside it (a \"death zone\").\n- `outside`: the particle dies once it is fully outside the area, with neither its   center nor any corner of its bounding box inside it (classic containment)."
+        },
+        "KillOptions": {
+            "type": "object",
+            "properties": {
+                "regionId": {
+                    "type": "string",
+                    "description": "The `id` of one of the animation's `regions`."
+                },
+                "behavior": {
+                    "$ref": "#/definitions/KillBehavior",
+                    "description": "Whether the particles die inside the region or outside it."
+                }
+            },
+            "required": [
+                "regionId",
+                "behavior"
+            ],
+            "additionalProperties": false,
+            "description": "Which region kills a layer's particles, and whether they die inside it or outside it."
+        },
+        "KineticsOptions": {
+            "type": "object",
+            "properties": {
+                "position": {
+                    "$ref": "#/definitions/SpawnPosition",
+                    "description": "Where the particle is born: a point, a point of a list, or anywhere inside an area."
+                },
+                "velocity": {
+                    "$ref": "#/definitions/SpawnVector",
+                    "description": "Its velocity, as an angle and a magnitude in pixels per second."
+                },
+                "acceleration": {
+                    "$ref": "#/definitions/SpawnVector",
+                    "description": "Its acceleration, as an angle and a magnitude in pixels per second squared."
+                },
+                "maxVelocity": {
+                    "type": "number",
+                    "description": "Cap on the speed along each axis, in pixels per second. Absent, no cap."
+                }
+            },
+            "additionalProperties": false,
+            "description": "Where a particle is born and how it moves. Distances are pixels in the space of the animation; angles are radians."
+        },
+        "ModifierBlendMode": {
+            "type": "string",
+            "enum": [
+                "add",
+                "multiply"
+            ],
+            "description": "Blend operations a modifier applies to the running parameter value `v` with its source sample `s` and signed strength `k`:   - `add`:      v_next = v + k * s   - `multiply`: v_next = v * (1 + k * (s - 1))\n\nThe `multiply` form is deliberate (NOT `v * (k * s)`): it keeps `k = 0` meaning \"no effect\" in BOTH blends, so a single strength slider reads the same way for the artist regardless of blend."
+        },
+        "ModulatableNumber": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/SpawnNumber"
+                },
+                {
+                    "$ref": "#/definitions/ModulatedValue"
+                }
+            ],
+            "description": "A numeric slot that may optionally carry a modifier stack."
+        },
+        "ModulatedValue": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "The value before any modifier: a fixed number, a range, a list or a linked parameter."
+                },
+                "modifiers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ParameterModifier"
+                    },
+                    "description": "The modifiers, applied in order: each one takes the value the previous one left."
+                }
+            },
+            "required": [
+                "base",
+                "modifiers"
+            ],
+            "additionalProperties": false,
+            "description": "A numeric parameter wrapped with an ordered modifier stack on top of its base value type. Backwards compatible: a bare `SpawnNumber` (no wrapper) is unchanged. The base resolves with the usual timing (Range/List frozen at spawn, Fixed/Linked as before); the modifiers run every tick."
+        },
+        "ModulatorOptions": {
+            "type": "object",
+            "properties": {
+                "shape": {
+                    "$ref": "#/definitions/ModulatorShape",
+                    "description": "The waveform, normalized to run from -1 to 1 before `amplitude` and `offset` apply."
+                },
+                "timeSource": {
+                    "type": "string",
+                    "description": "What drives the waveform's `t`:   - `'timeElapsed'` (default): the engine's total elapsed seconds — one     shared value per tick, so every particle sees the same output. The     exception is `'noise'`: each particle keeps its own noise.   - any particle parameter path accepted by a `paramRef` source     (`'lifeProgress'`, `'velocity.x'`, a custom local parameter id...):     `t` is that particle's live value, so the output is per-particle."
+                },
+                "frequency": {
+                    "type": "number",
+                    "description": "Cycles per unit of `timeSource` (per second for `'timeElapsed'`)."
+                },
+                "amplitude": {
+                    "type": "number",
+                    "description": "How far the output swings from `offset`: it stays within `offset ± |amplitude|`. A negative value flips the wave."
+                },
+                "offset": {
+                    "type": "number",
+                    "description": "Centre value of the oscillation."
+                },
+                "phase": {
+                    "type": "number",
+                    "description": "Initial phase as a fraction of one cycle, for every shape (`'noise'` too)."
+                },
+                "curve": {
+                    "$ref": "#/definitions/CurveDefinition",
+                    "description": "Custom waveform — only used when `shape === 'custom'`. The curve maps a cycle fraction x∈[0,1] to y∈[0,1]; y is remapped to [-1,1] so amplitude and offset keep the same meaning as the analytic shapes."
+                }
+            },
+            "required": [
+                "shape",
+                "frequency",
+                "amplitude",
+                "offset",
+                "phase"
+            ],
+            "additionalProperties": false,
+            "description": "A cyclic value source: a waveform owned by a single parameter modifier and declared inline in its `source`. Sampled every tick against a driving value `t` chosen by `timeSource`.\n\nOutput per tick: `offset + amplitude * shape(phase + t * frequency)`, looping indefinitely.\n\n`'noise'` is smooth value noise that repeats every cycle like the other shapes: 4 random values per cycle, joined smoothly, the last one back to the first, so it loops without a jump. It is per particle (derived from the particle's seed, so a fixed animation seed reproduces it), each particle read from its own point within the cycle, and stays in `offset ± |amplitude|`."
+        },
+        "ModulatorShape": {
+            "type": "string",
+            "enum": [
+                "sine",
+                "square",
+                "sawtooth",
+                "triangle",
+                "noise",
+                "custom"
+            ],
+            "description": "The waveform of a modulator, each normalized to run from -1 to 1 over one cycle: `'sine'`, `'square'` (1 for the first half of the cycle, -1 for the second), `'sawtooth'` (a ramp from -1 to 1), `'triangle'`, `'noise'` (smooth random values) or `'custom'` (drawn with `curve`)."
+        },
+        "NumberOptions": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "The value."
+                },
+                "velocity": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "Its rate of change, per second."
+                },
+                "acceleration": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "The rate of change of `velocity`, per second."
+                },
+                "maxVelocity": {
+                    "type": "number",
+                    "description": "Cap on `velocity`, in either direction. Absent, no cap."
+                }
+            },
+            "additionalProperties": false,
+            "description": "A number that moves: `rotation` (radians) and `alpha` (0 transparent, 1 opaque) are both written this way."
+        },
+        "NumericDomain": {
+            "type": "object",
+            "properties": {
+                "min": {
+                    "type": "number",
+                    "description": "Lowest valid value, inclusive. In a config a value below it is a `PerseonConfigError`; through `option().set` it is clipped to it."
+                },
+                "max": {
+                    "type": "number",
+                    "description": "Highest valid value, inclusive. In a config a value above it is a `PerseonConfigError`; through `option().set` it is clipped to it."
+                },
+                "step": {
+                    "type": "number",
+                    "description": "Increment a control for this value should move by. The engine does not enforce it."
+                },
+                "decimals": {
+                    "type": "number",
+                    "description": "Number of decimals a control for this value should show. The engine does not round to it."
+                }
+            },
+            "required": [
+                "min",
+                "max"
+            ],
+            "additionalProperties": false,
+            "description": "The value space a numeric parameter lives in: the range, the step and the decimals the engine declares for it."
+        },
+        "ParameterLinkRelation": {
+            "type": "object",
+            "properties": {
+                "sourceParameterId": {
+                    "type": "string",
+                    "description": "The source: a built-in parameter of the scope (`lifeProgress`, `spawnRate`…) or the id of a local or a global."
+                },
+                "transferFunction": {
+                    "$ref": "#/definitions/CurveDefinition",
+                    "description": "A curve from source values (x) to values of this parameter (y), both in their own units. A source below the first point or above the last one gives the y of that point."
+                }
+            },
+            "required": [
+                "sourceParameterId",
+                "transferFunction"
+            ],
+            "additionalProperties": false,
+            "description": "Linked: the value follows another parameter. The live value of the source is passed through `transferFunction` and what comes out is the value."
+        },
+        "ParameterModifier": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "$ref": "#/definitions/ParameterModifierSource",
+                    "description": "Where the modifier reads its value from, every tick."
+                },
+                "blend": {
+                    "$ref": "#/definitions/ModifierBlendMode",
+                    "description": "How the source is combined with the running value: `'add'` or `'multiply'`."
+                },
+                "strength": {
+                    "type": "number",
+                    "description": "How much the source counts, from -10 to 10. 0 means no effect in both blends; a negative value inverts its direction."
+                }
+            },
+            "required": [
+                "source",
+                "blend",
+                "strength"
+            ],
+            "additionalProperties": false,
+            "description": "A single entry in a parameter's ordered modifier stack. Each modifier takes the previous step's value as its `v`, samples its `source` for `s`, and blends them by `strength` (`k`), whose range is `MODIFIER_DOMAINS.strength`."
+        },
+        "ParameterModifierSource": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "paramRef",
+                            "description": "`'paramRef'`: the source is another parameter."
+                        },
+                        "sourceParameterId": {
+                            "type": "string",
+                            "description": "The parameter to read: a built-in parameter of the scope (`lifeProgress`, `spawnRate`...) or the id of a local or a global."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "sourceParameterId"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "modulator",
+                            "description": "`'modulator'`: the source is a waveform declared inline."
+                        },
+                        "modulator": {
+                            "$ref": "#/definitions/ModulatorOptions",
+                            "description": "The waveform."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "modulator"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Where a modifier reads its per-tick source value `s` from. Both kinds are CONTINUOUS — sampled every tick, unlike the (possibly spawn-frozen) base.   - `paramRef`:  the live value of another parameter (same resolution as a     Linked relation's source, minus the transfer curve).   - `modulator`: a waveform owned by this modifier, declared inline."
+        },
+        "ParticleBlendMode": {
+            "type": "string",
+            "enum": [
+                "normal",
+                "add",
+                "screen",
+                "multiply",
+                "subtract",
+                "overlay",
+                "darken",
+                "lighten",
+                "color-dodge",
+                "color-burn",
+                "hard-light",
+                "soft-light",
+                "difference",
+                "exclusion"
+            ],
+            "description": "Fixed compositing/blend mode for a Particle Layer. A static rendering setting, not a dynamic parameter — no randomness, curves, or animation. Adapters map these onto their backend's blend modes, and what each one costs there — or whether it degrades to `normal` — is the renderer's own answer, through `IRendererCapabilities.blendModeSupport`."
+        },
+        "ParticleEventBinding": {
+            "type": "object",
+            "properties": {
+                "particleTrigger": {
+                    "$ref": "#/definitions/ParticleEventTrigger",
+                    "description": "The particle lifecycle moment that fires the event."
+                }
+            },
+            "required": [
+                "particleTrigger"
+            ],
+            "additionalProperties": false,
+            "description": "A particle's binding of one registered event name to one of its triggers."
+        },
+        "ParticleEventBindings": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/definitions/ParticleEventBinding"
+            },
+            "description": "`ParticleLayerOptions.events` — registered event name → the trigger that fires it."
+        },
+        "ParticleEventTrigger": {
+            "type": "string",
+            "enum": [
+                "onSpawn",
+                "onDeath",
+                "onRegionEnter",
+                "onRegionExit"
+            ],
+            "description": "A lifecycle moment a particle can bind an event to: one of `PARTICLE_EVENT_TRIGGERS`."
+        },
+        "ParticleLayerOptions": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Stable identifier for this particle type, supplied by the host (e.g. the editor's particle id). Optional; when present it is stamped onto every spawned particle (`ParticleItem.sourceParticleId`) so the engine can report alive counts per type via `getParticlesAliveById`."
+                },
+                "visible": {
+                    "type": "boolean",
+                    "description": "Whether this layer is drawn when its playback is built or comes back from its pool. Defaults to `true`. Hidden, it still spawns, simulates, counts and fires its events. Drawn only while its emitter is drawn too. Live: `ParticleLayer.visible`."
+                },
+                "texture": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextureElement"
+                        },
+                        {
+                            "$ref": "#/definitions/RandomValueListOfTextureElement"
+                        }
+                    ],
+                    "description": "What the particle draws: a texture id, a sprite animation, or a list of either from which each particle takes one. Mandatory."
+                },
+                "lifetime": {
+                    "$ref": "#/definitions/ModulatableNumber",
+                    "description": "Particle lifetime in seconds"
+                },
+                "kinetics": {
+                    "$ref": "#/definitions/KineticsOptions",
+                    "description": "Kinetics configuration with physics properties for the particle"
+                },
+                "scale": {
+                    "$ref": "#/definitions/ScaleOptions",
+                    "description": "Scale configuration options for the particle"
+                },
+                "rotation": {
+                    "$ref": "#/definitions/NumberOptions",
+                    "description": "Rotation configuration with physics properties for the particle"
+                },
+                "alpha": {
+                    "$ref": "#/definitions/NumberOptions",
+                    "description": "Alpha transparency options for the particle"
+                },
+                "color": {
+                    "$ref": "#/definitions/ColorOptions",
+                    "description": "Color tint options for the particle"
+                },
+                "blendMode": {
+                    "$ref": "#/definitions/ParticleBlendMode",
+                    "description": "Fixed compositing/blend mode for this particle. Defaults to `'normal'`. This is a static rendering setting, not a dynamic parameter — it does not support randomness, curves, modifiers, or animation. Applied at the render-group container level by the renderer adapter."
+                },
+                "externalForces": {
+                    "$ref": "#/definitions/ExternalForcesFactorOptions",
+                    "description": "External forces factors for particle"
+                },
+                "kill": {
+                    "$ref": "#/definitions/KillOptions",
+                    "description": "The engine-level region that kills this layer's particles, and whether they die inside it or outside it. Without `kill`, only `lifetime` decides when a particle dies."
+                },
+                "events": {
+                    "$ref": "#/definitions/ParticleEventBindings",
+                    "description": "This particle type's bindings: registered event name (see `ParticleAnimationOptions.events`) → the particle trigger that fires it.\n\n`onRegionEnter` / `onRegionExit` evaluate the region named in `kill` above; without one they never fire, since there is nothing to cross."
+                }
+            },
+            "required": [
+                "texture"
+            ],
+            "additionalProperties": false,
+            "description": "Configuration options for individual particle spawn behavior. Defines all the visual and physical properties a particle can have when created."
+        },
+        "ParticleLimitStrategy": {
+            "type": "string",
+            "enum": [
+                "preventNew",
+                "killOldest",
+                "killRandom"
+            ],
+            "description": "What an emitter does with a spawn when `maxAlive` particles are already alive:\n- `'preventNew'` (default): the new particle is not born.\n- `'killOldest'`: the particle that has lived longest dies to make room.\n- `'killRandom'`: a random live particle dies to make room."
+        },
+        "ParticleSpawnStrategy": {
+            "type": "string",
+            "enum": [
+                "front",
+                "back",
+                "random"
+            ],
+            "description": "Where a new particle is drawn among the live ones of its layer: `'front'` of them, at the `'back'` (default) or at a `'random'` depth."
+        },
+        "PerformanceOptions": {
+            "type": "object",
+            "properties": {
+                "maxUpdateRate": {
+                    "type": "number",
+                    "description": "Most simulation steps per second. The time of the frames in between accumulates and is simulated in the next step. Defaults to 60."
+                },
+                "warmUpMaxTicks": {
+                    "type": "number",
+                    "description": "Most steps the warm-up (`initialState.simulateTime`) may take."
+                }
+            },
+            "additionalProperties": false,
+            "description": "Limits on simulation work, for the whole animation (`ParticleAnimationOptions.performance`) or for one emitter, capped by the animation's."
+        },
+        "PlaybackOptions": {
+            "type": "object",
+            "properties": {
+                "startDelay": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Seconds the emitter waits, once started, before its first cycle."
+                },
+                "interval": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "Seconds between the end of a cycle and the start of the next."
+                },
+                "repeat": {
+                    "$ref": "#/definitions/SpawnNumber",
+                    "description": "How many more times the cycle runs after the first. Absent or 0, once. At the top of its domain (`EMITTER_OPTION_DOMAINS.repeat.max`), forever."
+                }
+            },
+            "additionalProperties": false,
+            "description": "When an emission cycle starts and how it repeats. Only a cycle that ends (a burst, or a rate with `duration`) repeats."
+        },
+        "PointForceConfig": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "What a layer's `externalForces.pointForceFactors` names it by."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name a tool shows for it."
+                },
+                "position": {
+                    "$ref": "#/definitions/PointValue",
+                    "description": "Where it is, in the space of the animation."
+                },
+                "mode": {
+                    "$ref": "#/definitions/PointForceMode",
+                    "description": "`'attract'` pulls particles toward `position`; `'repel'` pushes them away."
+                },
+                "strength": {
+                    "type": "number",
+                    "description": "Acceleration at full influence."
+                },
+                "radius": {
+                    "type": "number",
+                    "description": "Reach, in pixels. Beyond it the force does nothing."
+                },
+                "falloff": {
+                    "$ref": "#/definitions/PointForceFalloff",
+                    "description": "How the strength fades from `position` to the edge of `radius`: `'none'` (the same everywhere inside), `'linear'` or `'smooth'`."
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "`false` switches the force off."
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "position",
+                "mode",
+                "strength",
+                "radius",
+                "falloff",
+                "enabled"
+            ],
+            "additionalProperties": false,
+            "description": "A reusable positional external force (attractor / repeller). Declared at engine level (sibling of `regions` / `globalParameters`). The force owns its own behavior (`mode`); each particle only opts in to it through a `pointForceFactors[id]` sensitivity factor.\n\n  - `mode`: `attract` pulls particles toward `position`; `repel` pushes them away.   - `strength`: acceleration magnitude at full influence (>= 0).   - `radius`: influence radius in pixels (>= 0). Outside it the contribution is 0.   - `falloff`: how strength decays with distance inside the radius.   - `enabled`: when false the force is inert."
+        },
+        "PointForceFalloff": {
+            "type": "string",
+            "enum": [
+                "none",
+                "linear",
+                "smooth"
+            ],
+            "description": "How a point force's strength changes with distance inside its radius: `'none'` keeps it constant, `'linear'` fades it from full at the center to zero at the edge, `'smooth'` does the same along a smoothstep curve."
+        },
+        "PointForceMode": {
+            "type": "string",
+            "enum": [
+                "attract",
+                "repel"
+            ],
+            "description": "What a point force does to a particle in reach: `'attract'` pulls it toward the force, `'repel'` pushes it away."
+        },
+        "PointValue": {
+            "type": "object",
+            "properties": {
+                "x": {
+                    "type": "number",
+                    "description": "Horizontal coordinate, in pixels."
+                },
+                "y": {
+                    "type": "number",
+                    "description": "Vertical coordinate, in pixels. It grows downward on screen."
+                }
+            },
+            "required": [
+                "x",
+                "y"
+            ],
+            "additionalProperties": false,
+            "description": "A point, in pixels."
+        },
+        "PolygonArea": {
+            "type": "object",
+            "properties": {
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PointValue"
+                    },
+                    "description": "The vertices, in pixels, in order around the outline."
+                }
+            },
+            "required": [
+                "points"
+            ],
+            "additionalProperties": false,
+            "description": "A closed polygon of at least 3 points."
+        },
+        "ProbabilityCurveKind": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "preset",
+                            "description": "`'preset'`: the curve is the built-in one named by `presetId`."
+                        },
+                        "presetId": {
+                            "$ref": "#/definitions/ProbabilityCurvePresetId",
+                            "description": "Which built-in curve, by its id in `PROBABILITY_CURVE_PRESETS`."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "presetId"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "custom",
+                            "description": "`'custom'`: the curve was drawn by hand rather than taken from a preset."
+                        }
+                    },
+                    "required": [
+                        "type"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Which probability curve a distribution is: one of the built-in presets, or a custom curve."
+        },
+        "ProbabilityCurvePresetId": {
+            "type": "string",
+            "enum": [
+                "uniform",
+                "lowBias",
+                "highBias",
+                "centerBias",
+                "edgeBias",
+                "bell",
+                "doublePeak"
+            ],
+            "description": "The built-in probability curves, from the range's `min` side (x = 0) to its `max` side (x = 1): `'uniform'` (equal everywhere), `'lowBias'` (likelier near `min`), `'highBias'` (likelier near `max`), `'centerBias'` (likelier in the middle), `'edgeBias'` (likelier near both ends), `'bell'` (a narrow central bell) and `'doublePeak'` (two peaks)."
+        },
+        "RandomValueListMode": {
+            "type": "string",
+            "enum": [
+                "ordered",
+                "shuffle",
+                "random"
+            ],
+            "description": "How a list hands out its values:\n- `'ordered'`: one after another, starting again after the last.\n- `'shuffle'`: in a random order, each value once before any repeats.\n- `'random'`: any value each time, by `weight`."
+        },
+        "RandomValueListOfNumber": {
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueProbabilityOfNumber"
+                    },
+                    "description": "The entries to pick from."
+                },
+                "selectionMode": {
+                    "$ref": "#/definitions/RandomValueListMode",
+                    "description": "How the next entry is chosen."
+                }
+            },
+            "required": [
+                "values",
+                "selectionMode"
+            ],
+            "additionalProperties": false,
+            "description": "List: one of `values`, picked by `selectionMode` each time the value is sampled."
+        },
+        "RandomValueListOfParticleLayerOptions": {
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueProbabilityOfParticleLayerOptions"
+                    },
+                    "description": "The entries to pick from."
+                },
+                "selectionMode": {
+                    "$ref": "#/definitions/RandomValueListMode",
+                    "description": "How the next entry is chosen."
+                }
+            },
+            "required": [
+                "values",
+                "selectionMode"
+            ],
+            "additionalProperties": false,
+            "description": "List: one of `values`, picked by `selectionMode` each time the value is sampled."
+        },
+        "RandomValueListOfPointValue": {
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueProbabilityOfPointValue"
+                    },
+                    "description": "The entries to pick from."
+                },
+                "selectionMode": {
+                    "$ref": "#/definitions/RandomValueListMode",
+                    "description": "How the next entry is chosen."
+                }
+            },
+            "required": [
+                "values",
+                "selectionMode"
+            ],
+            "additionalProperties": false,
+            "description": "List: one of `values`, picked by `selectionMode` each time the value is sampled."
+        },
+        "RandomValueListOfTextureElement": {
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueProbabilityOfTextureElement"
+                    },
+                    "description": "The entries to pick from."
+                },
+                "selectionMode": {
+                    "$ref": "#/definitions/RandomValueListMode",
+                    "description": "How the next entry is chosen."
+                }
+            },
+            "required": [
+                "values",
+                "selectionMode"
+            ],
+            "additionalProperties": false,
+            "description": "List: one of `values`, picked by `selectionMode` each time the value is sampled."
+        },
+        "RandomValueListOfVectorValue": {
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueProbabilityOfVectorValue"
+                    },
+                    "description": "The entries to pick from."
+                },
+                "selectionMode": {
+                    "$ref": "#/definitions/RandomValueListMode",
+                    "description": "How the next entry is chosen."
+                }
+            },
+            "required": [
+                "values",
+                "selectionMode"
+            ],
+            "additionalProperties": false,
+            "description": "List: one of `values`, picked by `selectionMode` each time the value is sampled."
+        },
+        "RandomValueRange": {
+            "type": "object",
+            "properties": {
+                "min": {
+                    "type": "number",
+                    "description": "Lower end of the range, inclusive."
+                },
+                "max": {
+                    "type": "number",
+                    "description": "Upper end of the range; a uniform draw stays below it."
+                },
+                "distribution": {
+                    "$ref": "#/definitions/CurveDefinition",
+                    "description": "How likely each part of the range is: a curve whose x runs from `min` (0) to `max` (1) and whose y is the relative probability. Absent, every value is as likely as any other."
+                },
+                "distributionKind": {
+                    "$ref": "#/definitions/ProbabilityCurveKind",
+                    "description": "Which preset `distribution` is, or `custom`. For the tool that wrote the file: the engine reads `distribution`."
+                }
+            },
+            "required": [
+                "min",
+                "max"
+            ],
+            "additionalProperties": false,
+            "description": "Range: a number drawn between `min` and `max` each time the value is sampled."
+        },
+        "RandomnessOptions": {
+            "type": "object",
+            "properties": {
+                "seedMode": {
+                    "$ref": "#/definitions/RandomnessSeedMode",
+                    "description": "Absent → inherit the animation's seeding: a seed derived from `ParticleAnimationOptions.randomness.seed`, or none when the animation is unseeded. Deriving (rather than reusing the animation seed) is what keeps two emitters of the same animation from running identical streams."
+                },
+                "seed": {
+                    "type": "number",
+                    "description": "Only read with `seedMode: 'fixed'`."
+                }
+            },
+            "additionalProperties": false,
+            "description": "The random seed of an emitter."
+        },
+        "RandomnessSeedMode": {
+            "type": "string",
+            "enum": [
+                "fixed",
+                "auto"
+            ],
+            "description": "How an emitter seeds itself when it does not inherit from the animation.\n- `'fixed'`: always the same `seed`; `reset()` returns to it, so the emitter   replays even when the animation as a whole does not.\n- `'auto'`: a fresh random seed per construction — deliberately unrepeatable,   even inside a seeded animation."
+        },
+        "RectangleArea": {
+            "type": "object",
+            "properties": {
+                "center": {
+                    "$ref": "#/definitions/PointValue",
+                    "description": "Center of the rectangle, in pixels."
+                },
+                "width": {
+                    "type": "number",
+                    "description": "Size along the rectangle's own x axis, in pixels."
+                },
+                "height": {
+                    "type": "number",
+                    "description": "Size along the rectangle's own y axis, in pixels."
+                },
+                "rotation": {
+                    "type": "number",
+                    "description": "In radians."
+                }
+            },
+            "required": [
+                "center",
+                "width",
+                "height"
+            ],
+            "additionalProperties": false,
+            "description": "A rectangle given by its center, its size and an optional rotation about the center."
+        },
+        "RegionOptions": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "What a layer's `kill.regionId` names it by."
+                },
+                "area": {
+                    "$ref": "#/definitions/ShapeArea",
+                    "description": "Its shape, in the space of the animation."
+                }
+            },
+            "required": [
+                "id",
+                "area"
+            ],
+            "additionalProperties": false,
+            "description": "A named area declared at engine level. Regions are global to the engine (siblings of `externalForces` / `globalParameters`); a particle layer uses one by naming its `id` in `ParticleLayerOptions.kill`."
+        },
+        "RingArea": {
+            "type": "object",
+            "properties": {
+                "center": {
+                    "$ref": "#/definitions/PointValue",
+                    "description": "Center of the ring, in pixels."
+                },
+                "innerRadius": {
+                    "type": "number",
+                    "description": "Radius of the empty middle, in pixels, 0 or more. It must not exceed `outerRadius`."
+                },
+                "outerRadius": {
+                    "type": "number",
+                    "description": "Radius of the outer edge, in pixels. It must be at least `innerRadius`."
+                }
+            },
+            "required": [
+                "center",
+                "innerRadius",
+                "outerRadius"
+            ],
+            "additionalProperties": false,
+            "description": "A ring: the band between two concentric circles."
+        },
+        "ScaleOptions": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ModulatableNumber"
+                        },
+                        {
+                            "$ref": "#/definitions/SpawnPoint"
+                        }
+                    ],
+                    "description": "The scale."
+                },
+                "velocity": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ModulatableNumber"
+                        },
+                        {
+                            "$ref": "#/definitions/SpawnPoint"
+                        }
+                    ],
+                    "description": "Its rate of change, per second."
+                },
+                "acceleration": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ModulatableNumber"
+                        },
+                        {
+                            "$ref": "#/definitions/SpawnPoint"
+                        }
+                    ],
+                    "description": "The rate of change of `velocity`, per second."
+                },
+                "maxVelocity": {
+                    "type": "number",
+                    "description": "Maximum speed cap applied equally to both X and Y scale velocity components."
+                }
+            },
+            "additionalProperties": false,
+            "description": "The size of a particle, as a factor of its texture: 1 draws it at its own size. A single number scales both axes; `{ x, y }` scales each one."
+        },
+        "ShapeArea": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/RectangleArea"
+                },
+                {
+                    "$ref": "#/definitions/CircleArea"
+                },
+                {
+                    "$ref": "#/definitions/RingArea"
+                },
+                {
+                    "$ref": "#/definitions/CapsuleArea"
+                },
+                {
+                    "$ref": "#/definitions/PolygonArea"
+                }
+            ],
+            "description": "An area: a rectangle, a circle, a ring, a capsule or a polygon, told apart by their fields."
+        },
+        "SingleTextureOption": {
+            "type": "string",
+            "description": "Texture source identifier. Strings reference renderer-preloaded resources. The renderer's `resolveTexture(source)` turns this into an `ITextureRef`."
+        },
+        "SpawnColor": {
+            "anyOf": [
+                {
+                    "type": "number"
+                },
+                {
+                    "$ref": "#/definitions/ColorGradientDefinition"
+                },
+                {
+                    "$ref": "#/definitions/ColorRandomRange"
+                },
+                {
+                    "$ref": "#/definitions/RandomValueListOfNumber"
+                }
+            ],
+            "description": "A color in any of its modes; every color in it is a `0xRRGGBB` number:\n- a number: that color, fixed.\n- `ColorGradientDefinition`: a gradient that follows a parameter.\n- `ColorRandomRange`: a random color of a gradient, frozen at birth.\n- `RandomValueList<number>`: one color of a list."
+        },
+        "SpawnNumber": {
+            "anyOf": [
+                {
+                    "type": "number"
+                },
+                {
+                    "$ref": "#/definitions/RandomValueRange"
+                },
+                {
+                    "$ref": "#/definitions/RandomValueListOfNumber"
+                },
+                {
+                    "$ref": "#/definitions/ParameterLinkRelation"
+                }
+            ],
+            "description": "A number in any of its four modes: Fixed, Range, List or Linked."
+        },
+        "SpawnPoint": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "x": {
+                            "$ref": "#/definitions/ModulatableNumber",
+                            "description": "The horizontal component."
+                        },
+                        "y": {
+                            "$ref": "#/definitions/ModulatableNumber",
+                            "description": "The vertical component."
+                        }
+                    },
+                    "required": [
+                        "x",
+                        "y"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "$ref": "#/definitions/RandomValueListOfPointValue"
+                }
+            ],
+            "description": "A pair of numbers: `x` and `y` each given as a number in any of its modes, or a point drawn from a list. The unit is that of the field that holds it."
+        },
+        "SpawnPosition": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "x": {
+                            "$ref": "#/definitions/ModulatableNumber",
+                            "description": "Horizontal coordinate, in pixels."
+                        },
+                        "y": {
+                            "$ref": "#/definitions/ModulatableNumber",
+                            "description": "Vertical coordinate, in pixels."
+                        }
+                    },
+                    "required": [
+                        "x",
+                        "y"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "$ref": "#/definitions/ShapeArea"
+                },
+                {
+                    "$ref": "#/definitions/RandomValueListOfPointValue"
+                }
+            ],
+            "description": "Where a particle is born: a point given by `x` and `y`, a random point inside an area, or a point drawn from a list of points. Coordinates are in pixels."
+        },
+        "SpawnVector": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "angle": {
+                            "$ref": "#/definitions/ModulatableNumber",
+                            "description": "Direction, in radians: 0 points along +x, and a positive angle turns toward +y (down, on screen)."
+                        },
+                        "magnitude": {
+                            "$ref": "#/definitions/ModulatableNumber",
+                            "description": "The size of the vector, in the unit of the field that holds it (for example pixels per second for a velocity)."
+                        }
+                    },
+                    "required": [
+                        "angle",
+                        "magnitude"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "$ref": "#/definitions/RandomValueListOfVectorValue"
+                }
+            ],
+            "description": "A direction and a size: `angle` and `magnitude` each given as a number in any of its modes, or a vector drawn from a list."
+        },
+        "SpriteAnimationOptions": {
+            "type": "object",
+            "properties": {
+                "textures": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SingleTextureOption"
+                    },
+                    "description": "The frames, in order, each a texture id."
+                },
+                "animationFPS": {
+                    "type": "number",
+                    "description": "Frames per second. Defaults to 12."
+                },
+                "animationLoop": {
+                    "type": "boolean",
+                    "description": "Whether it starts again after the last frame. Defaults to `true`."
+                },
+                "startFrame": {
+                    "type": "number",
+                    "description": "Starting frame for the animation. Undefined means it will start from the first frame. Can be set to a random frame by using value of -1."
+                }
+            },
+            "required": [
+                "textures"
+            ],
+            "additionalProperties": false,
+            "description": "A texture that changes while the particle lives: a list of frames shown one after another."
+        },
+        "TextureElement": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/SingleTextureOption"
+                },
+                {
+                    "$ref": "#/definitions/SpriteAnimationOptions"
+                }
+            ],
+            "description": "What a particle draws: a single texture id, or a sprite animation."
+        },
+        "ValueProbabilityOfNumber": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "number",
+                    "description": "The value the entry hands out."
+                },
+                "weight": {
+                    "type": "number",
+                    "description": "Relative share of the draws in `'random'` mode: an entry of weight 2 comes up twice as often as one of weight 1. In `'shuffle'` mode it only makes an entry likelier to come out earlier in each round; `'ordered'` ignores it. At least 1."
+                }
+            },
+            "required": [
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "One entry of a list. `weight` (1 when absent) is its share of the draws in `'random'` mode."
+        },
+        "ValueProbabilityOfParticleLayerOptions": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "$ref": "#/definitions/ParticleLayerOptions",
+                    "description": "The value the entry hands out."
+                },
+                "weight": {
+                    "type": "number",
+                    "description": "Relative share of the draws in `'random'` mode: an entry of weight 2 comes up twice as often as one of weight 1. In `'shuffle'` mode it only makes an entry likelier to come out earlier in each round; `'ordered'` ignores it. At least 1."
+                }
+            },
+            "required": [
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "One entry of a list. `weight` (1 when absent) is its share of the draws in `'random'` mode."
+        },
+        "ValueProbabilityOfPointValue": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "$ref": "#/definitions/PointValue",
+                    "description": "The value the entry hands out."
+                },
+                "weight": {
+                    "type": "number",
+                    "description": "Relative share of the draws in `'random'` mode: an entry of weight 2 comes up twice as often as one of weight 1. In `'shuffle'` mode it only makes an entry likelier to come out earlier in each round; `'ordered'` ignores it. At least 1."
+                }
+            },
+            "required": [
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "One entry of a list. `weight` (1 when absent) is its share of the draws in `'random'` mode."
+        },
+        "ValueProbabilityOfTextureElement": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "$ref": "#/definitions/TextureElement",
+                    "description": "The value the entry hands out."
+                },
+                "weight": {
+                    "type": "number",
+                    "description": "Relative share of the draws in `'random'` mode: an entry of weight 2 comes up twice as often as one of weight 1. In `'shuffle'` mode it only makes an entry likelier to come out earlier in each round; `'ordered'` ignores it. At least 1."
+                }
+            },
+            "required": [
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "One entry of a list. `weight` (1 when absent) is its share of the draws in `'random'` mode."
+        },
+        "ValueProbabilityOfVectorValue": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "$ref": "#/definitions/VectorValue",
+                    "description": "The value the entry hands out."
+                },
+                "weight": {
+                    "type": "number",
+                    "description": "Relative share of the draws in `'random'` mode: an entry of weight 2 comes up twice as often as one of weight 1. In `'shuffle'` mode it only makes an entry likelier to come out earlier in each round; `'ordered'` ignores it. At least 1."
+                }
+            },
+            "required": [
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "One entry of a list. `weight` (1 when absent) is its share of the draws in `'random'` mode."
+        },
+        "VectorValue": {
+            "type": "object",
+            "properties": {
+                "angle": {
+                    "type": "number",
+                    "description": "In radians: 0 points along +x, and a positive angle turns toward +y (down, on screen)."
+                },
+                "magnitude": {
+                    "type": "number",
+                    "description": "The size of the vector, in the unit of the field that holds it (for example pixels per second for a velocity)."
+                }
+            },
+            "required": [
+                "angle",
+                "magnitude"
+            ],
+            "additionalProperties": false,
+            "description": "A direction and a size."
+        }
+    }
+}

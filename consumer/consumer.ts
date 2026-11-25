@@ -20,7 +20,13 @@ import type { Container } from 'pixi.js'
 import { Perseon, PerseonPlayback as PixiPerseonPlayback } from '@silentstatestudio/perseon/pixi-v8'
 import type { ITicker, LocalParameterHandle } from '@silentstatestudio/perseon/pixi-v8'
 import { Perseon as PerseonV7 } from '@silentstatestudio/perseon/pixi-v7'
-import { MAX_PARAMETER_VALUE, OPTION_PATH_CATALOG, findOptionPathEntry } from '@silentstatestudio/perseon/authoring'
+import {
+    MAX_PARAMETER_VALUE,
+    OPTION_PATH_CATALOG,
+    findOptionPathEntry,
+    validateAnimationOptions,
+} from '@silentstatestudio/perseon/authoring'
+import type { AnimationValidationIssue, AnimationValidationResult } from '@silentstatestudio/perseon/authoring'
 import { FakeRenderer, FakeTicker } from '@silentstatestudio/perseon/testing'
 
 declare const options: ParticleAnimationOptions
@@ -64,6 +70,7 @@ class Spark extends ParticleItem {
 // The same hooks from the config, on a layer.
 const layer: ParticleLayerOptions = {
     texture: 'spark',
+    kill: { regionId: 'zone', behavior: 'inside' },
     onInit: ({ particle, rng }) => {
         particle.rotation = rng.next() * Math.PI
     },
@@ -81,6 +88,14 @@ const pooled = byHand.play({ parent, x: 0, y: 0 })
 const unpooled = new PerseonPlayback(withSparks, renderer, ticker, {
     globals: new Perseon({ ticker: new FakeTicker() }),
 })
+
+// A tool checks a file before a game loads it: the result narrows on `ok`.
+declare const fileText: string
+const checked: AnimationValidationResult = validateAnimationOptions(fileText, { textures: ['spark'] })
+const problems: readonly AnimationValidationIssue[] = checked.ok ? checked.warnings : checked.errors
+const loadable: ParticleAnimationOptions | undefined = checked.ok ? checked.animation : undefined
+const needed: readonly string[] = checked.ok ? checked.textures : []
+export const validated = [problems.map((issue) => `${issue.path}: ${issue.message}`), loadable, needed]
 
 export const typed = [handle, isPlayback, ticker, stage, byHandWithTicker, pooled, unpooled]
 export const used = [PerseonIntegration, PerseonPlayback, parseAnimationOptions, PerseonV7, MAX_PARAMETER_VALUE]

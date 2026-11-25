@@ -21,7 +21,7 @@ const layer = (overrides: Record<string, unknown> = {}) => ({ texture: '__test_t
 const emitter = (overrides: Record<string, unknown> = {}) => ({ particles: layer(), ...overrides })
 
 const file = (root: Record<string, unknown> = {}) =>
-    ({ formatVersion: 2, emitters: [emitter()], ...root }) as unknown as ParticleAnimationOptions
+    ({ formatVersion: 3, emitters: [emitter()], ...root }) as unknown as ParticleAnimationOptions
 
 const load = (config: unknown) => () =>
     new PerseonIntegration(new FakeRenderer()).createAnimation(config as ParticleAnimationOptions)

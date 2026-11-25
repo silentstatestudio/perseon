@@ -4,7 +4,7 @@ import { PerseonPlayback } from './PerseonPlayback'
 import { animation, emitter, layer, type ParameterSpec } from '../../characterization/fixtures'
 import { setEmission, setParameter, setSpawning } from '../../characterization/surface'
 import { FakeRenderer } from '../testing'
-import type { ParticleAnimationOptions } from '../types'
+import type { ParticleAnimationOptions, ParticleLayerOptions } from '../types'
 import type { AnimationData } from './AnimationData'
 
 /**
@@ -296,7 +296,7 @@ describe('building is atomic: validation happens before anything is built', () =
             emitters: [emitter({ id: 'ok' }), emitter({ id: 'bad' })],
         })
         // A layer that names an unknown region: caught by `assertEmitterOptions`, per emitter.
-        ;(config.emitters[1].particles as { region?: string }).region = 'nowhere'
+        ;(config.emitters[1].particles as ParticleLayerOptions).kill = { regionId: 'nowhere', behavior: 'inside' }
         return config
     }
 

@@ -903,33 +903,33 @@ export class Emitter {
     }
 
     /**
-     * Whether `particle` is touching its assigned region: true when its center or
+     * Whether `particle` is touching its kill region: true when its center or
      * any of its four AABB corners is inside the area. Both the kill check and the
      * region events read this single predicate, so a particle's containment is
      * computed once per frame regardless of how many of them are in play.
      *
-     * Particles with no region (`regionShape === null`) are never touching.
+     * Particles with no kill region (`killShape === null`) are never touching.
      */
     public isTouchingRegion(particle: ParticleItem): boolean {
-        const area = particle.regionShape
+        const area = particle.killShape
         if (area === null) return false
         return particleTouchesShape(particle, area)
     }
 
     /**
-     * Whether `particle` should be culled by its assigned region:
-     *   - `killInside`: killed as soon as it touches the region (any point inside).
-     *   - `killOutside` (default): killed once it is fully outside (no point
-     *     inside) — classic containment.
-     * Particles with no region are never region-killed.
+     * Whether `particle` should be culled by its kill region:
+     *   - `inside`: killed as soon as it touches the region (any point inside).
+     *   - `outside`: killed once it is fully outside (no point inside) —
+     *     classic containment.
+     * Particles with no kill region are never region-killed.
      *
      * Pass `touching` when the caller already computed containment this frame (the
      * update loop does, to detect region crossings) to skip recomputing it.
      */
     public isKilledByRegion(particle: ParticleItem, touching?: boolean) {
-        if (particle.regionShape === null) return false
+        if (particle.killShape === null) return false
         const isTouching = touching ?? this.isTouchingRegion(particle)
-        return particle.regionBehavior === 'killInside' ? isTouching : !isTouching
+        return particle.killBehavior === 'inside' ? isTouching : !isTouching
     }
 
     /** Fire every event name bound to an emitter trigger. */
@@ -985,7 +985,7 @@ export class Emitter {
      */
     public retargetRegion(from: IShape, to: IShape) {
         for (const particle of this._liveParticles) {
-            if (particle.regionShape === from) particle.regionShape = to
+            if (particle.killShape === from) particle.killShape = to
         }
     }
 
@@ -1209,9 +1209,9 @@ export class Emitter {
 
             // Region crossings are resolved before the kill check so a particle
             // culled by its region still reports the crossing that killed it —
-            // with `killInside`, onRegionEnter and onDeath fire the same frame,
-            // in that order. Particles with no region skip this entirely.
-            const touching = particleItem.regionShape !== null ? this._updateRegionCrossing(particleItem) : false
+            // with `inside`, onRegionEnter and onDeath fire the same frame,
+            // in that order. Particles with no kill region skip this entirely.
+            const touching = particleItem.killShape !== null ? this._updateRegionCrossing(particleItem) : false
 
             if (particleItem.currentLife >= particleItem.lifetime || this.isKilledByRegion(particleItem, touching)) {
                 this._killParticle(i)
@@ -1428,18 +1428,18 @@ export class Emitter {
      */
     protected _updateRegionCrossing(particle: ParticleItem): boolean {
         const touching = this.isTouchingRegion(particle)
-        if (touching === particle.wasInsideRegion) return touching
+        if (touching === particle.wasInsideKillRegion) return touching
 
         // Written before the emit: if a listener throws, the crossing is already
         // noted and the next frame does not announce it again.
-        particle.wasInsideRegion = touching
+        particle.wasInsideKillRegion = touching
         const events = touching ? particle.events.onRegionEnter : particle.events.onRegionExit
         if (events.length > 0) {
             this.emitParticleEvents(
                 events,
                 touching ? 'onRegionEnter' : 'onRegionExit',
                 particle,
-                particle.regionId ?? undefined,
+                particle.killRegionId ?? undefined,
             )
         }
         return touching

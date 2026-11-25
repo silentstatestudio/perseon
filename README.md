@@ -52,7 +52,7 @@ await Assets.load('spark.png')
 
 const perseon = new Perseon({ ticker: app.ticker })
 const sparks = perseon.createAnimation({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [
         {
             emission: { rate: 40 },
@@ -140,7 +140,7 @@ const explosion = perseon.createAnimation(loaded)
 ```
 
 `text` is the content of the file, from `fetch` or an import. The file must carry
-`formatVersion: 2`; one without it, or with another version, is rejected. Like
+`formatVersion: 3`; one without it, or with another version, is rejected. Like
 any config, it is validated whole: `createAnimation` throws at load, rather than
 at the first `play()` in the middle of a game. What it throws, and where it says
 the file is wrong, is in [Diagnostics and errors](#diagnostics-and-errors).
@@ -754,6 +754,29 @@ import { ANIMATION_FORMAT_VERSION, OPTION_PATH_CATALOG } from '@silentstatestudi
 const stamp = { formatVersion: ANIMATION_FORMAT_VERSION }
 const layerPaths = OPTION_PATH_CATALOG.layer.map((entry) => entry.path)
 ```
+
+### Using Perseon with AI
+
+The package carries what an AI agent needs to write effects that load:
+
+- **A command** that checks a file the way the engine does when it loads it, without a browser:
+  `npx @silentstatestudio/perseon validate effect.json`. `--atlas atlas.json` (repeatable) also warns
+  about every texture id no atlas has, and `--json` prints the result as JSON. It also warns about every
+  key the format does not have, which the engine ignores, and names the key that was probably meant
+  (`unknown key 'lifeTime' ... did you mean 'lifetime'?`). It exits 0 when the file loads (warnings do
+  not change that), 1 when it does not, and 2 for a wrong use or a file it cannot read.
+- **The same check in code**, `validateAnimationOptions` from `@silentstatestudio/perseon/authoring`,
+  which takes the text or the parsed object and returns the first error with its path.
+- **The JSON Schema** of the format, as `@silentstatestudio/perseon/schema.json` and at
+  https://perseon.dev/schema/perseon-animation-v3.schema.json, for code editors and tools that read JSON.
+  It knows every field and rejects unknown ones; the ranges and the references between parts are the
+  validator's.
+- **An agent skill**, in `skills/perseon/`: a guide to the format in terms of what each parameter does on
+  screen, the workflow (start from a recipe, validate, fix, repeat), ten validated recipes and a reference
+  of every field and range. To give it to an agent that reads skills, copy
+  `node_modules/@silentstatestudio/perseon/skills/perseon` into the agent's skills folder (for example
+  `.claude/skills/perseon` in your project), or take the same folder from the source repository. Other
+  agents can be pointed at its `SKILL.md`.
 
 ## Entry points
 

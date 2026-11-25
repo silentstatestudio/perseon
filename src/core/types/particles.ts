@@ -3,7 +3,7 @@ import type { ParticleEventBindings } from './events'
 import type { SpawnColor } from './colors'
 import type { ExternalForcesFactorOptions } from './forces'
 import type { ModulatableNumber, RandomValueList, SpawnPoint, SpawnPosition, SpawnVector } from './parameters'
-import type { ParticleRegionRef } from './regions'
+import type { KillOptions } from './regions'
 import type { LocalParameterHandle } from '../simulation/LocalParameterHandle'
 import type { ITextureRef } from '../rendering'
 import type { ParticleBlendMode } from './rendering'
@@ -153,13 +153,17 @@ export interface ParticleLayerOptions {
     blendMode?: ParticleBlendMode
     /** External forces factors for particle */
     externalForces?: ExternalForcesFactorOptions
-    /** Optional assignment to one engine-level region, with a kill behavior. */
-    region?: ParticleRegionRef
+    /**
+     * The engine-level region that kills this layer's particles, and whether they
+     * die inside it or outside it. Without `kill`, only `lifetime` decides when a
+     * particle dies.
+     */
+    kill?: KillOptions
     /**
      * This particle type's bindings: registered event name (see
      * `ParticleAnimationOptions.events`) → the particle trigger that fires it.
      *
-     * `onRegionEnter` / `onRegionExit` evaluate the region assigned in `region`
+     * `onRegionEnter` / `onRegionExit` evaluate the region named in `kill`
      * above; without one they never fire, since there is nothing to cross.
      */
     events?: ParticleEventBindings

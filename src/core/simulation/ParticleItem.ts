@@ -9,7 +9,7 @@ import type {
     ParticlePhysicsOptions,
     ParticleSpriteAnimationParameters,
     ParticleEnvironment,
-    RegionBehavior,
+    KillBehavior,
     SpriteAnimationTexturesOptions,
 } from '../types'
 import { clamp } from '../utils'
@@ -188,22 +188,22 @@ export class ParticleItem implements IParticleVisualState {
     /** How strongly the playback's wind pushes this particle; 0 leaves it unaffected. */
     public windFactor: number = 0
 
-    // ── Region containment ──────────────────────────────────────────────────
-    // Resolved once at spawn from the particle's `region` config so the kill
-    // check in the hot loop reads a direct shape reference, not a map lookup.
-    /** The shape of the region this particle is bound to, or `null` when it has none. */
-    public regionShape: IShape | null = null
-    /** Whether its region kills the particle inside it (`killInside`) or outside it (`killOutside`); `null` when it has none. */
-    public regionBehavior: RegionBehavior | null = null
-    /** Id of the assigned region, carried so region events can name it in their payload. */
-    public regionId: string | null = null
+    // ── Kill region ─────────────────────────────────────────────────────────
+    // Resolved once at spawn from its layer's `kill` config so the kill check
+    // in the hot loop reads a direct shape reference, not a map lookup.
+    /** The shape of the region named in its layer's `kill`, or `null` when the layer has none. */
+    public killShape: IShape | null = null
+    /** Whether that region kills the particle inside it (`inside`) or outside it (`outside`); `null` when the layer has no `kill`. */
+    public killBehavior: KillBehavior | null = null
+    /** Id of the region named in its layer's `kill`, carried so region events can name it in their payload; `null` when it has none. */
+    public killRegionId: string | null = null
     /**
-     * Which side of the region the particle was on last frame. `onRegionEnter` /
+     * Which side of its kill region the particle was on last frame. `onRegionEnter` /
      * `onRegionExit` fire on the change of side, so this is seeded at spawn with
      * the particle's actual containment — being born inside is not an entry.
      * Written by the engine; a host only reads it.
      */
-    public wasInsideRegion: boolean = false
+    public wasInsideKillRegion: boolean = false
 
     /**
      * Event names bound to this particle's triggers, copied from its compiled
@@ -564,10 +564,10 @@ export class ParticleItem implements IParticleVisualState {
         this.mem.fill(0)
         this.bornX = 0
         this.bornY = 0
-        this.regionShape = null
-        this.regionBehavior = null
-        this.regionId = null
-        this.wasInsideRegion = false
+        this.killShape = null
+        this.killBehavior = null
+        this.killRegionId = null
+        this.wasInsideKillRegion = false
         this.events = EMPTY_PARTICLE_EVENTS
 
         this._spriteAnimation = null

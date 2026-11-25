@@ -177,7 +177,7 @@ const LAYER_UNIT_OF_KEY: Readonly<Record<string, LayerUnit>> = {
     rotation: 'rotation',
     alpha: 'alpha',
     color: 'color',
-    region: 'region',
+    kill: 'kill',
 }
 
 /**

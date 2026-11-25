@@ -8,7 +8,7 @@ const textureSource = '__test_texture__'
 const world = { name: 'world' }
 
 const oneShot = (): ParticleAnimationOptions => ({
-    formatVersion: 2,
+    formatVersion: 3,
     emitters: [{ id: 'a', emission: { count: 2 }, particles: { texture: textureSource, lifetime: 0.2 } }],
 })
 

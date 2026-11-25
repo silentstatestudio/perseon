@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { describeDist, distPath as dist, expectedLicenseNotice } from './distSupport'
 
 /*
@@ -40,4 +40,23 @@ describeDist('the license notice of the built package', { timeout: 30_000 }, () 
             expect(readFileSync(dist(file), 'utf8').startsWith(`${notice}\n`)).toBe(true)
         })
     }
+})
+
+/*
+ * The command line is not built: `bin/perseon.mjs` is written by hand, so the notice the build prepends cannot
+ * reach it, and a shebang has to be the first line. It carries the same notice right below the shebang, except
+ * for the version in its first line, which a hand-written file would have to repeat at every release. Reads
+ * source files only, so it runs with the ordinary `test` script.
+ */
+describe('the license notice of the command line', () => {
+    const bin = readFileSync(new URL('../../bin/perseon.mjs', import.meta.url), 'utf8')
+    const { name } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+        name: string
+    }
+    const [open, , ...rest] = expectedLicenseNotice().split('\n')
+    const notice = [open, ` * ${name}`, ...rest].join('\n')
+
+    it('starts with the shebang, and the notice follows on the next line', () => {
+        expect(bin.startsWith(`#!/usr/bin/env node\n${notice}\n`)).toBe(true)
+    })
 })

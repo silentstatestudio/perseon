@@ -43,11 +43,11 @@ export interface ParticleAnimationOptions {
     /** One or more emitters, rendered in declaration order. */
     emitters: EmitterOptions[]
     /**
-     * Named containment areas, shared by every emitter. A particle opts in to
-     * one via `ParticleLayerOptions.region`, picking a `killInside` /
-     * `killOutside` behavior. Pass a single `RegionOptions` or an array. When
-     * omitted (or when a particle declares no region), only `lifetime` decides
-     * when it dies.
+     * Named areas, shared by every emitter. A particle layer uses one by
+     * naming it in `ParticleLayerOptions.kill`, picking an `inside` /
+     * `outside` behavior. Pass a single `RegionOptions` or an array. When
+     * omitted (or when a layer declares no `kill`), only `lifetime` decides
+     * when a particle dies.
      */
     regions?: RegionOptions | RegionOptions[]
     /**

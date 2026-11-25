@@ -101,7 +101,7 @@ describe('PerseonPlayback as an animation of emitters', () => {
                         texture: textureSource,
                         lifetime: 100,
                         externalForces: { pointForceFactors: { force: 1 } },
-                        region: { regionId: 'r1', behavior: 'killOutside' },
+                        kill: { regionId: 'r1', behavior: 'outside' },
                     },
                 }),
                 burstEmitter('b', {
@@ -109,7 +109,7 @@ describe('PerseonPlayback as an animation of emitters', () => {
                         texture: textureSource,
                         lifetime: 100,
                         externalForces: { pointForceFactors: { force: 1 } },
-                        region: { regionId: 'r1', behavior: 'killOutside' },
+                        kill: { regionId: 'r1', behavior: 'outside' },
                     },
                 }),
             ],
@@ -1164,7 +1164,7 @@ describe('retired mutation surface', () => {
 
 /** A 'playback'-scope Range that the particle rotation reads, so a session has something to draw. */
 const playbackRangeConfig = (overrides: Record<string, unknown> = {}) => ({
-    formatVersion: 2 as const,
+    formatVersion: 3 as const,
     localParameters: [
         {
             id: 'p',

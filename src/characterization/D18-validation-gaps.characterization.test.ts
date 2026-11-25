@@ -201,7 +201,8 @@ describe('[D18] what the load validation rejects and accepts', () => {
     // Region references were already validated before; pinned here with their control.
     test('[D18] a layer region that is not declared is rejected at load; a declared one loads', () => {
         const region = { id: 'zone', area: { center: { x: 0, y: 0 }, radius: 10 } }
-        const ref = (regionId: string) => ({ region: { regionId, behavior: 'killOutside' as const } })
+        // formerly: the layer named it in `region`, behavior 'killOutside'
+        const ref = (regionId: string) => ({ kill: { regionId, behavior: 'outside' as const } })
         expect(() => run(singleLayer(ref('ghost'), {}, { regions: [region] }))).toThrow(/regionId 'ghost'/)
         expect(run(singleLayer(ref('zone'), {}, { regions: [region] })).last.particles).toHaveLength(1)
     })

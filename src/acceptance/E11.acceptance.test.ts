@@ -14,7 +14,7 @@ afterEach(() => stage.destroy())
 describe('E11: the confetti', () => {
     test('the confetti is born across the width of the screen, and a resize narrows both the birth and the screen', () => {
         // The screen region reaches above the screen, where the
-        // confetti is born (y = -20), so `killOutside` does not kill it at birth.
+        // confetti is born (y = -20), so `outside` does not kill it at birth.
         stage = createStage(
             animation({
                 regions: [{ id: 'screen', area: { center: { x: 400, y: 280 }, width: 800, height: 640 } }],
@@ -25,7 +25,7 @@ describe('E11: the confetti', () => {
                         particles: layer({
                             id: 'paper',
                             kinetics: { position: { center: { x: 400, y: -20 }, width: 800, height: 10 } },
-                            region: { regionId: 'screen', behavior: 'killOutside' },
+                            kill: { regionId: 'screen', behavior: 'outside' },
                         }),
                     }),
                 ],
@@ -44,7 +44,7 @@ describe('E11: the confetti', () => {
         const fit = () => {
             const { width: w, height: h } = app.screen
             area.set({ center: { x: w / 2, y: -20 }, width: w, height: 10 })
-            // The region reaches above the screen: the confetti is born at y = -20 and `killOutside` would kill it there.
+            // The region reaches above the screen: the confetti is born at y = -20 and `outside` would kill it there.
             screen.set({ center: { x: w / 2, y: (h - 40) / 2 }, width: w, height: h + 40 })
         }
         fit()

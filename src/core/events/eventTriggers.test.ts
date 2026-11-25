@@ -585,7 +585,7 @@ describe('region event triggers', () => {
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 kinetics: { position: { x: 100, y: 0 } },
-                region: { regionId: 'r1', behavior: 'killOutside' },
+                kill: { regionId: 'r1', behavior: 'outside' },
                 events: { entered: { particleTrigger: 'onRegionEnter' } },
             },
         })
@@ -609,10 +609,10 @@ describe('region event triggers', () => {
             regions: [{ id: 'r1', area: regionArea }],
             particle: {
                 // Starts at the center, drifts right and leaves the 20-wide area.
-                // killOutside, so it survives while inside — with killInside it
+                // outside, so it survives while inside — with inside it
                 // would be culled on its very first frame and never cross out.
                 kinetics: { position: { x: 100, y: 0 }, velocity: { angle: 0, magnitude: 100 } },
-                region: { regionId: 'r1', behavior: 'killOutside' },
+                kill: { regionId: 'r1', behavior: 'outside' },
                 events: { left: { particleTrigger: 'onRegionExit' } },
             },
         })
@@ -632,7 +632,7 @@ describe('region event triggers', () => {
         engine.playback.destroy()
     })
 
-    test('with killInside, onRegionEnter and onDeath fire on the same frame, enter first', () => {
+    test('with an inside kill, onRegionEnter and onDeath fire on the same frame, enter first', () => {
         const engine = createEngine({
             events: ['entered', 'died'],
             emission: { count: 1 },
@@ -640,7 +640,7 @@ describe('region event triggers', () => {
             particle: {
                 // Starts outside, flies right into the region.
                 kinetics: { position: { x: 0, y: 0 }, velocity: { angle: 0, magnitude: 100 } },
-                region: { regionId: 'r1', behavior: 'killInside' },
+                kill: { regionId: 'r1', behavior: 'inside' },
                 events: {
                     entered: { particleTrigger: 'onRegionEnter' },
                     died: { particleTrigger: 'onDeath' },

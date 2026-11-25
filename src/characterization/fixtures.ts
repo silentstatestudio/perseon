@@ -19,7 +19,7 @@ import type {
  * spec frozen in today's shape — parameters declared where they are read:
  * `globalParameters` at the root, `localParameters` on the emitter and on the
  * layer, `sampleScope` `'global' | 'emitter'` — and the output is whatever
- * format the engine reads: format 2 (`formatVersion`, every parameter hoisted
+ * format the engine reads: format 3 (`formatVersion`, every parameter hoisted
  * to the root's `localParameters` with the `sampleScope` of the place it was
  * declared in, `'global'` → `'playback'`).
  *
@@ -126,7 +126,7 @@ export const singleLayer = (
 export const withSeed = (config: ParticleAnimationOptions, seed: number | undefined): ParticleAnimationOptions =>
     seed === undefined ? config : { ...config, randomness: { ...config.randomness, seed } }
 
-// ── Spec → engine format (format 2) ──────────────────────────────────────────
+// ── Spec → engine format (format 3) ──────────────────────────────────────────
 //
 // Each conversion keeps the objects a test handed in (lists, areas, curves) by
 // reference, so a test that mutates them after `createAnimation` (D23) reaches

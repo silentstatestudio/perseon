@@ -177,7 +177,7 @@ export type EmitterParameterUpdater = (options: EmitterUpdateOptions) => void
  * and `'localParameters'` the `'particle'` locals the layer reads.
  */
 export type LayerUnit =
-    'localParameters' | 'lifetime' | 'texture' | 'motion' | 'scale' | 'rotation' | 'alpha' | 'color' | 'region'
+    'localParameters' | 'lifetime' | 'texture' | 'motion' | 'scale' | 'rotation' | 'alpha' | 'color' | 'kill'
 
 /** A run of slots, `from` included and `to` not. */
 export interface SlotRange {

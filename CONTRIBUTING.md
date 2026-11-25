@@ -66,6 +66,10 @@ allocations are only enforced on Node.js 26 and are skipped on other versions.
 A few conventions:
 
 - Everything the package exports has a TSDoc comment.
+- The JSON Schema (`schema/`) and the field reference of the agent skill
+  (`skills/perseon/references/format.md`) are generated from the types and their comments. After
+  changing either, run `pnpm exec vitest run src/schema -u` and commit the result; a test fails
+  when they differ.
 - Comments, test titles and documents are in English and explain themselves: no
   references to things a reader of this repository cannot see. A test checks it.
 - The characterization tests keep their case ids (`D01`, `H03`…) and the acceptance

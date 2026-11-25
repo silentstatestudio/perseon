@@ -1,4 +1,4 @@
-import type { NumericDomain, ParticleRegionRef, PointForceConfig, ShapeArea } from '../types'
+import type { KillOptions, NumericDomain, PointForceConfig, ShapeArea } from '../types'
 import { EMITTER_EVENT_TRIGGERS, PARTICLE_EVENT_TRIGGERS } from '../events'
 import { BLEND_MODE_CATALOG } from '../rendering/blendModeCatalog'
 import { ParameterTypeChecker } from './ParameterTypeChecker'
@@ -23,10 +23,10 @@ import {
     SPAWN_STRATEGIES,
     assertColorValue,
     assertEventBindings,
+    assertKillOptions,
     assertName,
     assertOneOf,
     assertParameterDomain,
-    assertParticleRegionRef,
     assertParticleTexture,
     assertScaleValue,
     assertShapeArea,
@@ -643,12 +643,12 @@ const LAYER_FIELDS: Record<string, Node> = {
         check: (name, config) => assertParticleTexture(name, config as never),
         sanitize: texture,
     },
-    region: {
+    kill: {
         kind: 'record',
         stage: 'birth',
         check: (name, config) => {
             assertObject(name, config)
-            assertParticleRegionRef(name, config as ParticleRegionRef)
+            assertKillOptions(name, config as KillOptions)
         },
         sanitize: asIs,
     },

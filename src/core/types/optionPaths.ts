@@ -96,7 +96,7 @@ type Axis = ModulatableNumber
 type LayerOptionTypes = {
     lifetime: NonNullable<ParticleLayerOptions['lifetime']>
     texture: ParticleLayerOptions['texture']
-    region: NonNullable<ParticleLayerOptions['region']>
+    kill: NonNullable<ParticleLayerOptions['kill']>
     events: NonNullable<ParticleLayerOptions['events']>
     blendMode: NonNullable<ParticleLayerOptions['blendMode']>
     kinetics: KineticsOptions
@@ -140,7 +140,7 @@ type LayerOptionTypes = {
 
 type PointForceFactors = NonNullable<ExternalForcesFactorOptions['pointForceFactors']>
 
-/** The option paths a particle layer takes: its lifetime, texture, region, events, blend mode, kinetics, scale, rotation, alpha, color and external-force factor fields, including each axis of a split position, velocity, acceleration or scale. */
+/** The option paths a particle layer takes: its lifetime, texture, kill, events, blend mode, kinetics, scale, rotation, alpha, color and external-force factor fields, including each axis of a split position, velocity, acceleration or scale. */
 export type LayerOptionPath = keyof LayerOptionTypes | `externalForces.pointForceFactors.${string}`
 
 /** The type of the value at the layer option path `P`. */

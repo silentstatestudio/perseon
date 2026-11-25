@@ -766,9 +766,9 @@ describe('errors in an instance', () => {
 
     test('a reference the animation does not declare is rejected whole: the region stays as it was', () => {
         const playback = open(createStage(baseAnimation()))
-        const region = layerOf(playback).option('region')
+        const region = layerOf(playback).option('kill')
 
-        const error = catchError(() => region.set({ regionId: 'ghost', behavior: 'killOutside' }))
+        const error = catchError(() => region.set({ regionId: 'ghost', behavior: 'outside' }))
 
         expect(error).toBeInstanceOf(PerseonConfigError)
         expect((error as Error).message).toMatch(/ghost/)
@@ -1117,12 +1117,10 @@ describe('set validates against what the instance runs, not against the data', (
         const other = open(stage)
         own.addRegion({ id: 'extra', area })
 
-        layerOf(own).option('region').set({ regionId: 'extra', behavior: 'killOutside' })
+        layerOf(own).option('kill').set({ regionId: 'extra', behavior: 'outside' })
 
-        expect(layerOf(own).option('region').get()).toEqual({ regionId: 'extra', behavior: 'killOutside' })
-        const error = catchError(() =>
-            layerOf(other).option('region').set({ regionId: 'extra', behavior: 'killOutside' }),
-        )
+        expect(layerOf(own).option('kill').get()).toEqual({ regionId: 'extra', behavior: 'outside' })
+        const error = catchError(() => layerOf(other).option('kill').set({ regionId: 'extra', behavior: 'outside' }))
         expect(error).toBeInstanceOf(PerseonConfigError)
         expect((error as Error).message).toMatch(/extra/)
     })

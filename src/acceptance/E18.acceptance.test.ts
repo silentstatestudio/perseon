@@ -24,7 +24,7 @@ describe('E18: embers and water', () => {
                         particles: layer({
                             id: 'ember',
                             kinetics: { velocity: { angle: 0, magnitude: 200 } },
-                            region: { regionId: 'water', behavior: 'killInside' },
+                            kill: { regionId: 'water', behavior: 'inside' },
                             events: { hitWater: { particleTrigger: 'onRegionEnter' } },
                         }),
                     }),
