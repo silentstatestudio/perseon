@@ -171,7 +171,7 @@ describe('timeScale multiplies the simulated step', () => {
 
 describe('the gate of maxUpdateRate counts real time; what passes is scaled', () => {
     test('at 30 Hz, 0.5 and frames of 20 ms: the gate opens on the second frame, with 40 ms real scaled to 20', () => {
-        // If the gate counted scaled time it would open on the fourth frame (4 × 10 ms ≥ 33 ms).
+        // If the gate counted scaled time it would open on the third frame (3 × 10 ms reaches its 30 ms threshold).
         const stage = stageOf(falling(30))
         const pb = stage.play()
         pb.timeScale = 0.5
@@ -184,7 +184,7 @@ describe('the gate of maxUpdateRate counts real time; what passes is scaled', ()
     })
 
     test('at 30 Hz, 2 and frames of 20 ms: the gate still waits for the second frame, and then lets 80 ms through', () => {
-        // If the gate counted scaled time it would open on the first frame (40 ms ≥ 33 ms).
+        // If the gate counted scaled time it would open on the first frame (40 ms ≥ 30 ms).
         const stage = stageOf(falling(30))
         const pb = stage.play()
         pb.timeScale = 2

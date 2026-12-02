@@ -120,6 +120,22 @@ export class SeededRNG {
 }
 
 /**
+ * The seed of entry `index` of a stream of seeds: one SplitMix32 round over
+ * `base` plus `index` times the golden ratio. It allocates nothing.
+ *
+ * The round matters. Seeding with `base + index · 0x9e3779b9` directly would
+ * hand neighbouring entries generators whose four state words are the same
+ * words shifted by one place (`SeededRNG` expands a seed by that very step), so
+ * the draws of entry `index + 1` would follow from those of entry `index`.
+ *
+ * The index is taken in 32 bits: entry 2^32 gets the seed of entry 0, and the
+ * stream starts over.
+ */
+export function streamSeed(base: number, index: number): number {
+    return mixSeed32(((base >>> 0) + Math.imul(index, 0x9e3779b9)) >>> 0)
+}
+
+/**
  * The SplitMix32 finalizer, shared by seed expansion and seed derivation. The
  * lattice of the `'noise'` modulator (`parameters/noiseModulator.ts`) writes it
  * out in int32, bit for bit the same.

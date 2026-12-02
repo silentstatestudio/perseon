@@ -126,11 +126,11 @@ const POINT_FORCE_FACTOR_PREFIX = pointForceFactorNode('')
  * new one is seeded: a base with the field's value now, a polar component
  * from the cartesian vector, an accumulator and a point force factor with 0
  * (neutral), and a `'particle'` local with one sample, drawn as
- * a birth draws it, with the emitter's RNG. The mark of a
+ * a birth draws it, with the generator the particles draw from. The mark of a
  * Linked local is 0 unless that draw writes it: a particle alive does not
  * follow the Linked the instance put in place of what it was born with.
  * @param particles the emitter's live particles: those of other layers are skipped.
- * @param context the emitter's: its RNG draws the new locals.
+ * @param context the emitter's: its generator (the playback's generator of the births) draws the new locals.
  * @param memorySize the length of `mem` a particle of the emitter gets, at least `to.layout.size`.
  */
 export function migrateLayerParticles(

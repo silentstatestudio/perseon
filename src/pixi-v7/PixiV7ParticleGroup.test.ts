@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import * as pixi from 'pixi.js'
 import { Texture } from 'pixi.js'
 import { BLEND_MODE_CATALOG } from '../core/rendering'
-import { PixiV7ParticleGroup } from './PixiV7ParticleGroup'
+import { PARTICLES_PER_BUFFER, PixiV7ParticleGroup } from './PixiV7ParticleGroup'
 import { PixiV7RendererCapabilities } from './PixiV7RendererCapabilities'
 import type { IParticleGroupOptions, IParticleVisualState, ITextureRef } from '../core/rendering'
 import type { ParticleBlendMode } from '../core/types'
@@ -169,6 +169,8 @@ describe('PixiV7ParticleGroup draws particles as v7 sprites', () => {
         group.addParticle(removed, 1)
 
         group.removeParticle(removed)
+        // Removals are deferred: the sprite leaves the container on the next frame's sync.
+        group.syncFrame()
         expect(group.size).toBe(1)
         expect(drawn(group).map((sprite) => sprite.x)).toEqual([1])
 
@@ -201,9 +203,16 @@ describe('PixiV7ParticleGroup sizes its container for more than the initial capa
 
         expect(container.autoResize).toBe(true)
         expect(container._maxSize).toBe(15000)
-        expect(container._batchSize).toBe(16384)
+        expect(container._batchSize).toBe(PARTICLES_PER_BUFFER)
 
         group.destroy()
+    })
+
+    // Each buffer is drawn with 16-bit indices, four vertices per sprite, and WebGL 2 reads
+    // index 65 535 as a primitive restart: no sprite of a full buffer may reach it.
+    test('a full buffer never names vertex 65 535', () => {
+        expect(PARTICLES_PER_BUFFER).toBe(16_383)
+        expect(PARTICLES_PER_BUFFER * 4 - 1).toBeLessThan(0xffff)
     })
 })
 

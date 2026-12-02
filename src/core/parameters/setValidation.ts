@@ -19,6 +19,7 @@ import {
     type OptionScope,
 } from './optionPaths'
 import { CUSTOM_PARAMETER_DOMAINS } from './parametersDefinitions'
+import { customValueBoundsOf, sanitizeCustomValue, wholeNumberStrategy } from './customValues'
 import {
     assertNoGlobalParameterCycles,
     assertPlainSpawnNumber,
@@ -320,7 +321,16 @@ const prepareLocal = (id: string, copy: unknown, context: SetContext): unknown =
 
     const sanitized = sanitize(copy)
     if (!sameData(copy, sanitized)) reportClip(`local:${id}`, label, id, context.diagnostics)
-    return sanitized
+    // A `'discrete'` or `'label'` local holds whole numbers: what came with decimals is rounded, as the load rounds it.
+    const whole = wholeNumberStrategy(customValueBoundsOf(declaration), sanitized)
+    if (whole !== sanitized) {
+        context.diagnostics.warnOnce(
+            `set-round:local:${id}`,
+            `${label}: a '${declaration.type}' local holds whole numbers; its values with decimals were rounded to the nearest one`,
+            id,
+        )
+    }
+    return whole
 }
 
 /**
@@ -341,12 +351,14 @@ export const localDeclarationOf = (id: string, options: ParticleAnimationOptions
 }
 
 /**
- * Tell, once per local, that a number set at it was clipped to its domain:
- * what `prepareSet` reports for a config, for the number that
- * pins a local (`param(id).set(n)`).
+ * The key and message that tell, once per local, that a number set at it was
+ * clipped to its domain: what `prepareSet` reports for a config, for the
+ * number that pins a local (`param(id).set(n)`).
  */
-export const reportLocalClip = (id: string, diagnostics: Diagnostics) =>
-    reportClip(`local:${id}`, `param('${id}')`, id, diagnostics)
+export const localClipReport = (id: string): { key: string; message: string } => ({
+    key: clipKey(`local:${id}`),
+    message: clipMessage(`param('${id}')`),
+})
 
 /** What bounds a local's value, as the load holds it (`assertParameterValue`). */
 export const localDomainOf = (declaration: CustomParameterOption): NumericDomain => {
@@ -356,26 +368,24 @@ export const localDomainOf = (declaration: CustomParameterOption): NumericDomain
 }
 
 /**
- * The index a label pins the `'label'` local `declaration` at: what its store
- * holds. Throws a `PerseonConfigError` for a local of another type or a label
- * it does not declare.
+ * A label as a config fixes a `'label'` local: one of the labels it declares,
+ * as `sanitizeCustomValue` reads it. A config is checked whole before it is
+ * taken, so here a label of a local of another type, or one it does not
+ * declare, is an error. A handle never brings one here: `param(id).set(label)`
+ * pins through `localValueOf`, which tells it and keeps the local's value.
  */
-export const labelIndexOf = (declaration: CustomParameterOption, value: string): number => {
-    prepareLabel(`param('${declaration.id}')`, declaration.id, value, declaration)
-    return (declaration.domain as string[]).indexOf(value)
-}
-
-/** A label fixes a `'label'` local: one of the labels it declares. */
 const prepareLabel = (label: string, id: string, value: string, declaration: CustomParameterOption) => {
-    if (!Array.isArray(declaration.domain)) {
+    const bounds = customValueBoundsOf(declaration)
+    const { outcome } = sanitizeCustomValue(bounds, value, { value: 0, outcome: 'taken' })
+    if (outcome === 'wrongType') {
         throw new PerseonConfigError(
             `${label}: a label fixes a 'label' local, and '${id}' is '${declaration.type}'`,
             id,
         )
     }
-    if (!declaration.domain.includes(value)) {
+    if (outcome !== 'taken') {
         throw new PerseonConfigError(
-            `${label}: '${value}' is not one of its labels. Labels: ${declaration.domain.join(', ')}`,
+            `${label}: '${value}' is not one of its labels. Labels: ${(bounds.labels ?? []).join(', ')}`,
             id,
         )
     }
@@ -473,9 +483,12 @@ const validating = (path: string, run: () => void) => {
     }
 }
 
+const clipKey = (key: string) => `set-clip:${key}`
+const clipMessage = (label: string) => `${label}: a number out of its domain was clipped to it`
+
 /** Once per node; under `'throw'`, an error with the node's path. */
 export const reportClip = (key: string, label: string, path: string, diagnostics: Diagnostics) =>
-    diagnostics.warnOnce(`set-clip:${key}`, `${label}: a number out of its domain was clipped to it`, path)
+    diagnostics.warnOnce(clipKey(key), clipMessage(label), path)
 
 const isPlainObject = (value: object) => {
     const prototype = Object.getPrototypeOf(value)

@@ -1,7 +1,8 @@
-import { localDeclarationOf, localDomainOf } from '../parameters/setValidation'
+import { customValueBoundsOf, type CustomValueBounds } from '../parameters/customValues'
+import { localDeclarationOf } from '../parameters/setValidation'
 import { PerseonConfigError } from '../utils/PerseonConfigError'
 import { createDiagnostics } from '../utils/diagnostics'
-import type { CustomParameterOption, NumericDomain, ParticleAnimationOptions } from '../types'
+import type { CustomParameterOption, ParticleAnimationOptions } from '../types'
 import { localValueOf } from './LocalParameterHandle'
 import type { AnimationData } from './AnimationData'
 
@@ -10,7 +11,7 @@ import type { AnimationData } from './AnimationData'
  * was given it, and the value it pins.
  */
 export interface LocalDefault {
-    /** The number, clipped to the local's domain, or the label. What `get()` returns. */
+    /** The number the local holds (clipped, and rounded in a `'discrete'` one), or the label. What `get()` returns. */
     readonly given: number | string
     /** What an instance pins the local to: the number, or the label's index. */
     readonly value: number
@@ -46,14 +47,14 @@ export class LocalDefaultHandle {
     protected readonly _animation: DefaultsOwner
     /** @internal */
     protected readonly _declaration: CustomParameterOption
-    /** @internal */
-    protected readonly _domain: NumericDomain
+    /** @internal What the local holds and its bounds, worked out once. */
+    protected readonly _bounds: CustomValueBounds
 
     /** Built by the engine; a host gets it from `PerseonAnimation.param(id)`. */
     // eslint-disable-next-line no-restricted-syntax -- the engine builds these; a private constructor keeps `new` out of the published declarations, where `create` is stripped
     private constructor(animation: DefaultsOwner, id: string) {
         this._declaration = localDeclarationOf(id, animation.options)
-        this._domain = localDomainOf(this._declaration)
+        this._bounds = customValueBoundsOf(this._declaration)
         this._animation = animation
         this.id = id
     }
@@ -63,16 +64,21 @@ export class LocalDefaultHandle {
         return new LocalDefaultHandle(animation, id)
     }
 
-    /** The default, as it was set (a number clipped to the domain, or a label); `undefined` without one. */
+    /** The default, as it was set (the number it holds, or a label); `undefined` without one. */
     public get(): number | string | undefined {
         return this._animation.localDefaultOf(this.id)?.given
     }
 
     /**
-     * Set the default to a number, clipped to the local's domain with a
-     * warning, or to one of its labels. A strategy is not a default: it is
-     * set on an instance. A rejected value throws a `PerseonConfigError` and
-     * leaves the entry as it was.
+     * Set the default, as `playback.param(id).set(value)` takes a value: a
+     * `'continuous'` local, a number clipped to its domain with a warning; a
+     * `'discrete'` one, a number rounded to the nearest whole number, then
+     * clipped; a `'label'` one, the name of one of its labels. A number for a
+     * `'label'` local, a label for a number one, or a label it does not
+     * declare is told once and leaves the entry as it was. A strategy is not
+     * a default: it is set on an instance. A number that is not finite, or a
+     * value that is neither a number nor a string, throws a
+     * `PerseonConfigError` and leaves the entry as it was.
      */
     public set(value: number | string): void {
         if (typeof value !== 'number' && typeof value !== 'string') {
@@ -83,7 +89,8 @@ export class LocalDefaultHandle {
             )
         }
         const diagnostics = this._animation.data.sources.diagnostics ?? NO_ANIMATION_DIAGNOSTICS
-        const pinned = localValueOf(this._declaration, this._domain, value, diagnostics)
+        const pinned = localValueOf(this._declaration, this._bounds, value, diagnostics)
+        if (pinned === undefined) return
         this._animation.setLocalDefault(this.id, { given: typeof value === 'string' ? value : pinned, value: pinned })
     }
 

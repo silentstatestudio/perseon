@@ -9,8 +9,8 @@ const list = (selectionMode: 'ordered' | 'shuffle' | 'random') => ({
     selectionMode,
 })
 
-/** Four particles in one frame; their speed along +x is the particle parameter `pl`. */
-const speedFromParameter = (selectionMode: 'ordered' | 'shuffle' | 'random') =>
+/** `count` particles (four by default) in one frame; their speed along +x is the particle parameter `pl`. */
+const speedFromParameter = (selectionMode: 'ordered' | 'shuffle' | 'random', count = 4) =>
     singleLayer(
         {
             kinetics: {
@@ -38,7 +38,7 @@ const speedFromParameter = (selectionMode: 'ordered' | 'shuffle' | 'random') =>
                 } satisfies ParameterSpec,
             ],
         },
-        { emission: { count: 4 } },
+        { emission: { count } },
     )
 
 describe('[D12] a particle-scope custom parameter that is a list', () => {
@@ -61,10 +61,27 @@ describe('[D12] a particle-scope custom parameter that is a list', () => {
         expect(trace.last.particles.map((particle) => particle.vx)).toEqual([10, 20, 30, 10])
     })
 
-    test('[D12] shuffle deals a bag: the first three particles hold each value once (seed 1: [30, 10, 20, 10])', () => {
+    test('[D12] shuffle deals a bag: the first three particles hold each value once (seed 1: [20, 30, 10, 10])', () => {
         // formerly: [30, 30, 10, 20] with seed 1 (it degenerated into a draw with repeats).
+        // formerly: [30, 10, 20, 10] with seed 1, while one stream per emitter fed every draw; now each
+        // particle draws from its own seed, so the particle that refills the bag and the order it deals change.
         const speeds = runTrace(speedFromParameter('shuffle'), { frames: 1 }).last.particles.map((p) => p.vx)
+        // Derived invariant, independent of the recorded numbers: the bag belongs to the layer, not to the
+        // particle, so every run of three births holds each value exactly once; the fourth starts a new bag.
         expect(speeds.slice(0, 3).sort((a, b) => a - b)).toEqual([10, 20, 30])
-        expect(speeds).toEqual([30, 10, 20, 10])
+        expect([10, 20, 30]).toContain(speeds[3])
+        expect(speeds).toEqual([20, 30, 10, 10])
+    })
+
+    test('[D12] shuffle: every bag of three holds each value once, whatever the frame length', () => {
+        // Derived invariant over 30 births (ten bags), and the same particle number gets the same value at
+        // 20 ms and at 1000 / 60 ms frames.
+        const at = (deltaMS: number) =>
+            runTrace(speedFromParameter('shuffle', 30), { frames: 1, deltaMS }).last.particles.map((p) => p.vx)
+        const speeds = at(20)
+        for (let bag = 0; bag < 10; bag++) {
+            expect(speeds.slice(bag * 3, bag * 3 + 3).sort((a, b) => a - b)).toEqual([10, 20, 30])
+        }
+        expect(at(1000 / 60)).toEqual(speeds)
     })
 })

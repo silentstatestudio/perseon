@@ -13,6 +13,7 @@ import {
     PARTICLE_PARAMETER_DOMAINS,
     POINT_FORCE_DOMAINS,
     SPRITE_ANIMATION_DOMAINS,
+    WHOLE_NUMBER_FIELDS,
 } from './parametersDefinitions'
 import {
     COLOR_DOMAIN,
@@ -34,6 +35,8 @@ import {
     assertSpawnNumber,
     assertSpawnPosition,
     assertSpawnVector,
+    assertWholeNumber,
+    assertWholeSpawnNumber,
     sanitizeName,
     sanitizeRuntimeValue,
 } from './parameterValidation'
@@ -288,6 +291,28 @@ const textureElement: Sanitizer = (value) => {
     }
 }
 
+/** The whole numbers of one texture as it comes: a sprite's `animationFPS` and `startFrame` (`WHOLE_NUMBER_FIELDS`). */
+const textureElementWhole = (name: string, value: unknown) => {
+    if (!isRecord(value)) return
+    for (const key of ['animationFPS', 'startFrame'] as const) {
+        const field = value[key]
+        if (typeof field === 'number' && WHOLE_NUMBER_FIELDS.has(key)) {
+            assertWholeNumber(`${name}.${key}`, field, SPRITE_ANIMATION_DOMAINS[key])
+        }
+    }
+}
+
+/** `textureElementWhole` for a texture or each texture of a List of them. */
+const textureWhole: Check = (name, value) => {
+    if (isRecord(value) && ParameterTypeChecker.isRandomValueList(value) && Array.isArray(value.values)) {
+        value.values.forEach((item: unknown, index: number) =>
+            textureElementWhole(`${name}.values[${index}].value`, isRecord(item) ? item.value : undefined),
+        )
+        return
+    }
+    textureElementWhole(name, value)
+}
+
 const texture: Sanitizer = (value) =>
     isRecord(value) && ParameterTypeChecker.isRandomValueList(value)
         ? sanitizeList(value, textureElement)
@@ -405,7 +430,23 @@ type Node = {
     sanitize: Sanitizer
     numberDomain?: NumericDomain
     pairDomains?: Readonly<Record<string, NumericDomain>>
+    /**
+     * For a node that counts whole things (`WHOLE_NUMBER_FIELDS`): its check of the value as it comes, before
+     * it is clipped, so that a number with decimals is refused rather than clipped to a whole one.
+     */
+    whole?: Check
 }
+
+/** The domain of each entry whose plain number must be whole: the fast path of a shortcut reads it. */
+const WHOLE_NUMBER_ENTRIES = new WeakMap<OptionPathEntry, NumericDomain>()
+
+/**
+ * The domain of `entry` when it counts whole things and takes a plain number, else `undefined`.
+ *
+ * @internal For the handles, whose plain numbers skip `validate`.
+ */
+export const wholeNumberDomainOf = (entry: OptionPathEntry): NumericDomain | undefined =>
+    WHOLE_NUMBER_ENTRIES.get(entry)
 
 const entry = (path: string, node: Node): OptionPathEntry => ({
     path,
@@ -416,13 +457,22 @@ const entry = (path: string, node: Node): OptionPathEntry => ({
     ...(node.pairDomains && { pairDomains: node.pairDomains }),
     validate: (config, concretePath = path) => {
         assertFiniteNumbers(concretePath, config)
+        node.whole?.(concretePath, config)
         node.check(concretePath, node.sanitize(config))
     },
     sanitize: node.sanitize,
 })
 
 const catalog = (nodes: Record<string, Node>): readonly OptionPathEntry[] =>
-    Object.freeze(Object.entries(nodes).map(([path, node]) => Object.freeze(entry(path, node))))
+    Object.freeze(
+        Object.entries(nodes).map(([path, node]) => {
+            const built = Object.freeze(entry(path, node))
+            if (node.whole !== undefined && node.numberDomain !== undefined) {
+                WHOLE_NUMBER_ENTRIES.set(built, node.numberDomain)
+            }
+            return built
+        }),
+    )
 
 const constant = (stage: OptionStage, check: Check, sanitize: Sanitizer = asIs): Node => ({
     kind: 'constant',
@@ -435,6 +485,14 @@ const plainNumber = (stage: OptionStage, domain: NumericDomain): Node => ({
     ...constant(stage, number(domain), (config) => clipped(config, domain)),
     numberDomain: domain,
 })
+
+/** `plainNumber` for an emitter option, which counts whole things when its key is in `WHOLE_NUMBER_FIELDS`. */
+const emitterOption = (stage: OptionStage, key: keyof typeof EMITTER_OPTION_DOMAINS): Node => {
+    const domain = EMITTER_OPTION_DOMAINS[key]
+    const node = plainNumber(stage, domain)
+    if (!WHOLE_NUMBER_FIELDS.has(key)) return node
+    return { ...node, whole: (name, config) => assertWholeSpawnNumber(name, config, domain) }
+}
 
 const enumeration = (stage: OptionStage, allowed: readonly string[]): Node => constant(stage, oneOf(allowed))
 
@@ -458,6 +516,9 @@ const emitterValue = (
         check: plainValue(domain, domainKey),
         sanitize: spawnNumber(domain),
         numberDomain: domain,
+        ...(WHOLE_NUMBER_FIELDS.has(domainKey) && {
+            whole: (name: string, config: unknown) => assertWholeSpawnNumber(name, config, domain),
+        }),
     }
 }
 
@@ -598,8 +659,8 @@ const PLAYBACK_NODES: Record<string, Node> = {
         sanitize: fields({ area: REGION_AREA.sanitize }),
     },
     'regions.<id>.area': REGION_AREA,
-    'performance.maxUpdateRate': plainNumber('immediate', EMITTER_OPTION_DOMAINS.maxUpdateRate),
-    'performance.warmUpMaxTicks': plainNumber('immediate', EMITTER_OPTION_DOMAINS.warmUpMaxTicks),
+    'performance.maxUpdateRate': emitterOption('immediate', 'maxUpdateRate'),
+    'performance.warmUpMaxTicks': emitterOption('immediate', 'warmUpMaxTicks'),
 }
 
 // ─── Emitter ─────────────────────────────────────────────────────────────────
@@ -614,9 +675,9 @@ const EMITTER_NODES: Record<string, Node> = {
     'playback.repeat': emitterValue('session', 'repeat'),
     'initialState.simulateTime': emitterValue('session', 'simulateTime'),
     'initialState.ensureAliveCount': emitterValue('session', 'ensureAliveCount'),
-    'capacity.maxAlive': plainNumber('birth', EMITTER_OPTION_DOMAINS.maxAlive),
+    'capacity.maxAlive': emitterOption('birth', 'maxAlive'),
     'capacity.limitStrategy': enumeration('birth', LIMIT_STRATEGIES),
-    'capacity.initialPoolSize': plainNumber('construction', EMITTER_OPTION_DOMAINS.initialPoolSize),
+    'capacity.initialPoolSize': emitterOption('construction', 'initialPoolSize'),
     'randomness.seedMode': enumeration('construction', SEED_MODES),
     'randomness.seed': plainNumber('construction', EMITTER_OPTION_DOMAINS.seed),
     eventBindings: {
@@ -625,8 +686,8 @@ const EMITTER_NODES: Record<string, Node> = {
         check: bindings('emitterTrigger', EMITTER_EVENT_TRIGGERS),
         sanitize: asIs,
     },
-    'performance.maxUpdateRate': plainNumber('immediate', EMITTER_OPTION_DOMAINS.maxUpdateRate),
-    'performance.warmUpMaxTicks': plainNumber('immediate', EMITTER_OPTION_DOMAINS.warmUpMaxTicks),
+    'performance.maxUpdateRate': emitterOption('immediate', 'maxUpdateRate'),
+    'performance.warmUpMaxTicks': emitterOption('immediate', 'warmUpMaxTicks'),
 }
 
 // ─── Layer ───────────────────────────────────────────────────────────────────
@@ -642,6 +703,7 @@ const LAYER_FIELDS: Record<string, Node> = {
         stage: 'birth',
         check: (name, config) => assertParticleTexture(name, config as never),
         sanitize: texture,
+        whole: textureWhole,
     },
     kill: {
         kind: 'record',

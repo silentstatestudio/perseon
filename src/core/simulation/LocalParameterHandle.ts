@@ -1,11 +1,15 @@
-import { sanitizeRuntimeValue } from '../parameters/parameterValidation'
+import {
+    customValueBoundsOf,
+    sanitizeCustomValue,
+    type CustomValueBounds,
+    type CustomValueResult,
+} from '../parameters/customValues'
 import {
     checkSetShape,
-    labelIndexOf,
     localDeclarationOf,
     localDomainOf,
+    localClipReport,
     prepareSet,
-    reportLocalClip,
 } from '../parameters/setValidation'
 import type { OverlayHolder } from '../parameters/unitProgram'
 import { PerseonConfigError } from '../utils/PerseonConfigError'
@@ -17,7 +21,7 @@ import type { PlaybackInstance } from './PlaybackInstance'
 
 /** How an instance pins one of its locals: no draw or evaluation overwrites it. */
 export interface LocalPin {
-    /** The value, clipped to the local's domain; for a `'label'` local, the index of its label. */
+    /** The value, made one the local holds (`localValueOf`); for a `'label'` local, the index of its label. */
     value: number
     /** Whether the instance's `set` pinned it; if not, it is the template's default the instance copied. */
     bySet: boolean
@@ -26,29 +30,113 @@ export interface LocalPin {
 /** An animation's data always carries its channel; the type also covers data built outside one. */
 const NO_ANIMATION_DIAGNOSTICS = createDiagnostics()
 
+/** Where `localValueOf` sanitizes: the calls are synchronous, so one object serves them all and none allocates. */
+const LOCAL_RESULT: CustomValueResult = { value: 0, outcome: 'taken' }
+
 /**
- * The value a number or a label pins the local `declaration` at: a number
- * clipped to its declared domain, told once; a label, its index. Throws a `PerseonConfigError` for a number that is not
- * finite or a label the local does not declare. Allocates nothing for a
- * number inside the domain.
- * @param domain the local's (`localDomainOf`), worked out once by the caller.
+ * What a local tells, built once per declaration so that a misuse met on
+ * every frame builds no string: the key and message of a clip and of a value
+ * of the other type. The message of a label it does not declare names that
+ * label, so it is built at its first report, and again only under `'throw'`.
+ */
+interface LocalReports {
+    readonly clipKey: string
+    readonly clipMessage: string
+    readonly typeKey: string
+    readonly typeMessage: string
+    readonly labelKey: string
+    /** The channel the unknown label was told to under `'warn'`, which tells each key once. */
+    labelToldTo: Diagnostics | null
+}
+
+const LOCAL_REPORTS = new WeakMap<CustomParameterOption, LocalReports>()
+
+const reportsOf = (declaration: CustomParameterOption, bounds: CustomValueBounds): LocalReports => {
+    let reports = LOCAL_REPORTS.get(declaration)
+    if (reports !== undefined) return reports
+    const { id } = declaration
+    const clip = localClipReport(id)
+    reports = {
+        clipKey: clip.key,
+        clipMessage: clip.message,
+        typeKey: `local-type:${id}`,
+        typeMessage:
+            bounds.labels === null
+                ? `param('${id}'): a label, and '${id}' is a '${bounds.type}' local, which takes a number: it keeps the value it had.`
+                : `param('${id}'): a number, and '${id}' is a 'label' local, which is set by the name of one of its labels (${bounds.labels.join(', ')}): it keeps the value it had.`,
+        labelKey: `local-label:${id}`,
+        labelToldTo: null,
+    }
+    LOCAL_REPORTS.set(declaration, reports)
+    return reports
+}
+
+/**
+ * The value a number or a label pins the local `declaration` at, as
+ * `sanitizeCustomValue` makes it, the same as a global's: a
+ * `'continuous'` number clipped to its domain; a `'discrete'` one rounded to
+ * the nearest whole number, then clipped; for a `'label'` local, the index of
+ * the label named. A clip is told once per local; a rounding is not.
+ *
+ * A value the local cannot take is told once per local and kind, and gives
+ * `undefined`: the caller leaves the local as it was, so it keeps the value
+ * it had (the last one set, or what its strategy gives). That is a number for a `'label'`
+ * local, a label for a number one, or a label it does not declare (the
+ * message names the label given and the ones it declares). A number that is
+ * not finite, or a value that is neither a number nor a string, throws a
+ * `PerseonConfigError`. Allocates nothing once each report was built, what
+ * is told included.
+ * @param bounds the local's (`customValueBoundsOf`), worked out once by the caller.
  */
 export const localValueOf = (
     declaration: CustomParameterOption,
-    domain: NumericDomain,
+    bounds: CustomValueBounds,
     value: number | string,
     diagnostics: Diagnostics,
-): number => {
-    if (typeof value === 'string') return labelIndexOf(declaration, value)
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new PerseonConfigError(
-            `param('${declaration.id}'): a value is a finite number or a label, not ${String(value)}`,
-            declaration.id,
-        )
+): number | undefined => {
+    const result = sanitizeCustomValue(bounds, value, LOCAL_RESULT)
+    switch (result.outcome) {
+        case 'taken':
+        case 'rounded':
+            return result.value
+        case 'clipped': {
+            const reports = reportsOf(declaration, bounds)
+            diagnostics.warnOnce(reports.clipKey, reports.clipMessage, declaration.id)
+            return result.value
+        }
+        case 'notFinite':
+            throw new PerseonConfigError(
+                `param('${declaration.id}'): a value is a finite number or a label, not ${String(value)}`,
+                declaration.id,
+            )
+        case 'wrongType': {
+            const reports = reportsOf(declaration, bounds)
+            diagnostics.warnOnce(reports.typeKey, reports.typeMessage, declaration.id)
+            return undefined
+        }
+        case 'unknownLabel':
+            reportUnknownLabel(declaration, bounds, value as string, diagnostics)
+            return undefined
     }
-    const clipped = sanitizeRuntimeValue(value, domain)
-    if (clipped !== value) reportLocalClip(declaration.id, diagnostics)
-    return clipped
+}
+
+/** A label the `'label'` local does not declare: the message names it and the ones it does. */
+const reportUnknownLabel = (
+    declaration: CustomParameterOption,
+    bounds: CustomValueBounds,
+    label: string,
+    diagnostics: Diagnostics,
+) => {
+    if (diagnostics.policy === 'silent') return
+    const reports = reportsOf(declaration, bounds)
+    if (diagnostics.policy === 'warn' && reports.labelToldTo === diagnostics) return
+    reports.labelToldTo = diagnostics
+    const { id } = declaration
+    diagnostics.warnOnce(
+        reports.labelKey,
+        `param('${id}'): '${label}' is not one of its labels (${(bounds.labels ?? []).join(', ')}): it keeps the value it had.`,
+        id,
+    )
 }
 
 /** When a local that is neither pinned nor Linked is drawn, by its `sampleScope`. */
@@ -60,8 +148,12 @@ const SCOPE_STAGES = { playback: 'session', emitter: 'cycle', particle: 'birth' 
  * two views of it; what they read and write is the instance's: its pins and
  * its overlay.
  *
- * - `set(number | label)` pins the value, clipped to the declared domain, in
- *   every store of the local's scope, and drops a substituted strategy. No
+ * - `set(number | label)` pins the value in every store of the local's
+ *   scope, and drops a substituted strategy. What it takes depends on the
+ *   local's type: a `'continuous'` one, a number, clipped to its declared
+ *   domain; a `'discrete'` one, a number rounded to the nearest whole number,
+ *   then clipped; a `'label'` one, the name of one of its labels, and never a
+ *   number. A value it cannot take is told once and changes nothing. No
  *   draw or Linked evaluation overwrites it, and each node that reads it
  *   notices it at its stage: a Linked of the tick at once, what
  *   is read at birth in the particles born after. A `'particle'` local is
@@ -92,12 +184,15 @@ export class LocalParameterHandle {
     protected readonly _declaration: CustomParameterOption
     /** @internal */
     protected readonly _domain: NumericDomain
+    /** @internal What the local holds and its bounds, worked out once. */
+    protected readonly _bounds: CustomValueBounds
 
     /** Built by the engine; a host gets it from `PerseonPlayback.param(id)`. */
     // eslint-disable-next-line no-restricted-syntax -- the engine builds these; a private constructor keeps `new` out of the published declarations, where `create` is stripped
     private constructor(playback: PlaybackInstance, id: string, generation: number = UNGUARDED) {
         this._declaration = localDeclarationOf(id, playback.data.options)
         this._domain = localDomainOf(this._declaration)
+        this._bounds = customValueBoundsOf(this._declaration)
         this._playback = playback
         this._generation = generation
         this.path = id
@@ -124,7 +219,9 @@ export class LocalParameterHandle {
     }
 
     /**
-     * The local's value in this instance, the label in a `'label'` local. A
+     * The local's value in this instance: always the name of its label in a
+     * `'label'` local (`undefined` if it declares no label), a whole number in
+     * a `'discrete'` one. A
      * `'playback'` one has one value, whatever its strategy. An `'emitter'` or
      * `'particle'` one has a value per emitter or per particle, so it has none
      * of its own unless it is pinned: then `undefined`.
@@ -151,8 +248,21 @@ export class LocalParameterHandle {
 
     /**
      * A number or a label pins the local; a config (Fixed, Range, List,
-     * Linked) substitutes its strategy. A rejected one throws a
-     * `PerseonConfigError` and leaves the instance as it was.
+     * Linked) substitutes its strategy.
+     *
+     * A `'continuous'` local takes a number, clipped to its domain; a
+     * `'discrete'` one a number, rounded to the nearest whole number and then
+     * clipped; a `'label'` one the name of one of its labels. A clip is told
+     * once, a rounding is not. A number for a `'label'` local, a label for a
+     * number one, or a label the local does not declare is told once (naming
+     * the label given and the ones declared) and changes nothing: the local
+     * keeps the value it had, the last one set or what its strategy gives. A
+     * number that is not finite throws a `PerseonConfigError`.
+     *
+     * In a config of a `'discrete'` or `'label'` local, a Fixed value, List
+     * values or Range ends with decimals are rounded, told once; what a Range
+     * or a Linked computes is rounded and clipped too. A rejected config
+     * throws a `PerseonConfigError` and leaves the instance as it was.
      */
     public set(value: CustomParameterValue | string): void {
         if (this._isOver('set')) return
@@ -160,7 +270,8 @@ export class LocalParameterHandle {
         // Validated now; in the instance's tick, applied at its end.
         if (typeof value === 'number' || typeof value === 'string') {
             const diagnostics = playback.data.sources.diagnostics ?? NO_ANIMATION_DIAGNOSTICS
-            const pinned = localValueOf(this._declaration, this._domain, value, diagnostics)
+            const pinned = localValueOf(this._declaration, this._bounds, value, diagnostics)
+            if (pinned === undefined) return
             if (playback.inTick) return playback.defer(`param('${this.path}').set()`, () => this._pin(pinned))
             this._pin(pinned)
             return
@@ -278,9 +389,11 @@ export class LocalParameterHandle {
         return this._playback.overlayOf(holders)
     }
 
-    /** @internal What a value of the local shows: its label in a `'label'` local. */
-    protected _shown(value: number): number | string {
-        const { domain } = this._declaration
-        return Array.isArray(domain) ? (domain[value] ?? value) : value
+    /** @internal What a value of the local shows: the name of its label in a `'label'` local, `undefined` without labels. */
+    protected _shown(value: number): number | string | undefined {
+        const labels = this._bounds.labels
+        if (labels === null) return value
+        const index = Math.round(value)
+        return labels[index < 0 ? 0 : index >= labels.length ? labels.length - 1 : index]
     }
 }

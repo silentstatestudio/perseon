@@ -39,6 +39,10 @@ const TODAY: Record<string, string[]> = {
     core: [...ENGINE, ...HANDLES],
     'pixi-v8': ADAPTER,
     'pixi-v7': ADAPTER,
+    'pixi-v6': ADAPTER,
+    phaser: ADAPTER,
+    webgl: ADAPTER,
+    dom: ADAPTER,
     authoring: [
         'MAX_PARAMETER_VALUE',
         'NAME_MAX_LENGTH',
@@ -68,7 +72,7 @@ describe('entryPoints.json', () => {
         }
     })
 
-    it('has exactly the six entry points that package.json#exports publishes', () => {
+    it('has exactly the ten entry points that package.json#exports publishes', () => {
         const pkg = JSON.parse(read('../../package.json')) as { exports: Record<string, unknown> }
         // A JSON file the package exports (its manifest, the schema) is data, not a module that exports names.
         const published = Object.keys(pkg.exports)
@@ -76,7 +80,7 @@ describe('entryPoints.json', () => {
             .map((key) => (key === '.' ? '.' : key.replace(/^\.\//, '')))
             .sort()
         expect(Object.keys(load()).sort()).toEqual(published)
-        expect(published).toHaveLength(6)
+        expect(published).toHaveLength(10)
     })
 
     it('keeps the names that distEntryPoints.test.ts checked before the move', () => {

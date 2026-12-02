@@ -175,9 +175,12 @@ describe('[D11] the order Linked values are evaluated in', () => {
         const [first, second] = [trace.frames[1].particles[0], trace.frames[2].particles[0]]
         expect(first.x).toBeCloseTo(2, 10)
         expect(first.vx).toBeCloseTo(100, 10)
-        // D04 (semi-implicit): a → v → x. a_2 = x_1 = 2, v_2 = 100 + 2 · 0.02 = 100.04,
-        // x_2 = 2 + 100.04 · 0.02 = 4.0008. formerly: x_2 = 4 (explicit Euler: x before v).
-        expect(second.x).toBeCloseTo(4.0008, 10)
+        // The step is a → v → x, and x advances by the mean of the velocities at the start and at the
+        // end of the step. a_2 = x_1 = 2, so v_2 = 100 + 2 · 0.02 = 100.04 (half the impulse before
+        // the damping and half after, which add up to a · dt as there is no damping), from u_2 = 100:
+        // x_2 = 2 + ½ · (100 + 100.04) · 0.02 = 4.0004.
+        // formerly: x_2 = 4 (explicit Euler: x before v), then 4.0008 (x advanced by v_2 alone).
+        expect(second.x).toBeCloseTo(4.0004, 10)
         expect(second.vx).toBeCloseTo(100.04, 10)
     })
 

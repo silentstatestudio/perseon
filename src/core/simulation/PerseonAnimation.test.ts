@@ -81,7 +81,9 @@ describe('PerseonAnimation compiles once and plays many times', () => {
         animation.destroy()
     })
 
-    test('a seeded animation gives each playback a different, reproducible stream', () => {
+    // Every play runs on the animation's seed, so a seeded animation is the same
+    // on every play; `play({ seed })` picks another.
+    test('every play of a seeded animation is the same, and reproducible across animations', () => {
         const lifetimes = (animation: PerseonAnimation, count: number) => {
             const seen: number[] = []
             for (let i = 0; i < count; i++) {
@@ -119,8 +121,9 @@ describe('PerseonAnimation compiles once and plays many times', () => {
 
         // Reproducible across animations…
         expect(first).toEqual(second)
-        // …and NOT three identical explosions.
-        expect(new Set(first).size).toBeGreaterThan(1)
+        // …and the same explosion on every play.
+        expect(first).toHaveLength(3)
+        expect(new Set(first).size).toBe(1)
     })
 })
 
@@ -299,10 +302,9 @@ describe('PerseonAnimation pools its playbacks', () => {
 })
 
 describe('what pooling must not break', () => {
-    // A reused playback resets to ITS seed, so without a fresh one per play the
-    // pool would replay a single explosion forever — the exact thing the
-    // per-playback seed exists to prevent.
-    test('a reused playback gets a fresh derived seed', () => {
+    // A play without `seed` runs on the animation's, recycled or not; the seed
+    // of an earlier `play({ seed })` must not stay with the instance.
+    test("a reused playback runs on the seed of its own play, not on the last one's", () => {
         const animation = new PerseonAnimation(
             {
                 formatVersion: 3,
@@ -319,17 +321,21 @@ describe('what pooling must not break', () => {
         )
 
         const scales: number[] = []
-        for (let i = 0; i < 4; i++) {
-            const playback = animation.play({ parent: world })
-            playback.update(1000)
+        for (const seed of [undefined, 7, undefined, 7]) {
+            const playback = animation.play({ parent: world, seed })
+            // Shorter than the shortest lifetime: the particle born with the step as its age is still alive.
+            playback.update(50)
             scales.push(playback.instance.emitters[0].particles[0].lifetime)
+            expect(playback.seed).toBe(seed ?? 4242)
             playback.update(1000)
         }
 
         // One instance, reused (back in the pool: `playbacks` lists only those in play) —
-        // and four different explosions.
+        // and each seed gives its own explosion, the same every time.
         expect(animation.idleCount).toBe(1)
-        expect(new Set(scales).size).toBeGreaterThan(1)
+        expect(scales[2]).toBe(scales[0])
+        expect(scales[3]).toBe(scales[1])
+        expect(scales[1]).not.toBe(scales[0])
 
         animation.destroy()
     })

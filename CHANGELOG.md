@@ -7,6 +7,325 @@ caveat that a minor bump may still break, until `1.0.0` says otherwise. The
 first entry, 0.1.0, had nothing to compare with, so instead of `Added` or
 `Changed` it describes the package, grouped by area.
 
+## [0.3.0] - 2026-12-02
+
+This version rebuilds the update loop. **The format of the files does not change**:
+a file made for 0.2 loads in 0.3, unless it has a `randomness.seed` that is not a
+whole number from 0 to 4294967295, or a count with decimals (see "Migrating from
+0.2" below). But **every effect looks a little different**: particles are born at
+their exact instant, they move by a more exact formula, each one draws its own
+random numbers, and seeded effects draw other values than in 0.2. The only new
+API is `transform.set` and `transform.traceTo`.
+
+### Changed
+
+- **One step per frame, in seconds.** `timeScale` scales how long each step is,
+  not how many there are: an emitter's gate used to receive the time already
+  scaled, so slow motion updated in jumps (at a `timeScale` of 0.2, twelve times
+  a second at a rate of 60). It is now as smooth as normal speed.
+- **`maxUpdateRate` lets a frame that arrives a little early pass**, up to a
+  tenth of an interval. Before, a display running at the rate itself skipped
+  every frame that came a fraction short and paid for it with a double step on
+  the next. At the default rate of 60, a 60 Hz display now steps every frame and
+  a 120 Hz one every other frame (a 144 Hz one, every third, as before). The
+  price is that the rate can be exceeded by up to a ninth in rare cases (a
+  display a little above the rate or a multiple of it, such as 61 to 66 Hz or
+  121 to 133 Hz at a rate of 60). The gate loses no time and counts none twice.
+- Only an emitter whose own `maxUpdateRate` is lower than the animation's has a
+  gate of its own, which counts real time; the other emitters step with the
+  animation.
+- **A frame of the ticker hands the simulation at most 0.1 s of real time**, or
+  one interval of `maxUpdateRate` if that is longer. A tab that comes back from
+  the background goes on where it was instead of simulating every second it was
+  away in one step. This also applies to `FakeTicker.pump`.
+- **The warm-up** (`initialState.simulateTime`) runs through the same step as a
+  frame and covers exactly the time asked for, the last step only as long as
+  what is left: one second at 60 used to stop one step short.
+- A custom `IParticleGroup` gets `syncFrame()` once at the end of each step of
+  the animation, and once when the warm-up is over, instead of after each
+  emitter's step and each warm-up step.
+- **Each particle is born at its own instant inside the step** and advances only
+  the time it has lived since. Before, the births of a frame shared one instant
+  and advanced the whole step, which drew rings when thousands of particles a
+  second left a fast emitter. A `startDelay`, a `duration`, a burst, a `repeat`
+  and an `interval` fall at their instant, whatever the frame rate.
+- **A step updates the live particles first and then gives the births.** A
+  particle that reaches the end of its life dies in that step, instead of being
+  drawn one frame more. So within a step, the region and death events of the
+  live particles come before the births (before, the other way round), and the
+  events of a particle born in the step (its birth, and a region or a death in
+  its first moment) come after those of every live one. In the step a particle
+  is born, a hook's `onUpdate` gets the particle's age as `elapsedSec`, not the
+  whole step.
+- What follows from the births at their instant, visible in some effects:
+  - A cycle of duration D at rate R gives exactly D × R particles; it used to
+    give a few more.
+  - A rate that changes over time (Linked, or `spawnRate` set while it plays)
+    now emits what the rate adds up to over that time. 0.2 kept the wait for
+    the next birth in seconds and, when the rate rose, spent at the new rate
+    the time waited at the low one, so it emitted more: never fewer, and up to
+    about 14 % more with rates that swing widely.
+  - A burst repeated with an `interval` of 0 fires once a step, not once every
+    other step. With an `interval` shorter than a step, several cycles fit in
+    one step, each with its start and stop events.
+  - A particle that lives less than a step may never be drawn. A burst whose
+    `lifetime` is not longer than the first step is never seen: sparks of 0.1 s
+    vanish whole in a frame of 0.1 s (they used to be drawn once).
+  - A kill region acts in the step a particle enters it, and the particle is not
+    drawn inside.
+  - An emitter's `onFinished` arrives one step earlier.
+  - The particles of `ensureAliveCount` move during the `startDelay` (they used
+    to stand still).
+  - With the particle limit full, the deaths of a step make room for its births,
+    so a few more particles are alive.
+  - In one step an emitter gives at most 50 000 births and runs at most 1000
+    emission cycles. What does not fit is dropped: a rate's surplus used to be
+    born in the next steps, and a burst larger than that used to come out whole.
+  - The last frame of a particle is no longer the one at its whole life: a curve
+    that does not end at 0 (a final color or scale) is not seen at its exact
+    final value.
+  - A particle object that dies in a step can be reused for a birth of that same
+    step. Only code that follows particles by identity across frames notices.
+  - If a listener throws in the middle of a step, that step gives no births and
+    the emitter's schedule falls one step behind.
+- **Each particle draws its values from a generator of its own**, seeded from its
+  emitter's seed and its birth number. A particle gets the same values however
+  the frames fall, and whatever the other emitters, the other particles or a
+  hook's `onUpdate` draw. The emitter's generator keeps only its own draws (its
+  start and the arming of each cycle). `killRandom` and the `'random'`
+  `spawnStrategy` take their number from the birth that causes them. Seeded
+  effects draw other values than in 0.2.
+- The `rng` a `ParticleClass` hook or a layer's hook receives: in `onInit` it is
+  the particle's own; in `onUpdate` it is one generator shared by the playback,
+  so what it draws repeats only with the same sequence of steps, but it never
+  changes the birth values of any particle.
+- **Every play of a seeded animation is the same**, and so is every `reset()`.
+  Before, each playback derived its seed from the animation's and its play
+  number, so consecutive plays differed. `play({ seed })` gives one playback
+  another seed. A playback's `seed` is the declared one, its `play({ seed })` or
+  else the animation's `randomness.seed`, and `undefined` when neither was
+  given: then each session varies, `reset()` included.
+- A seed passed to `play({ seed })` or `prepare({ seed })` that is not a whole
+  number from 0 to 4294967295 (the range of `randomness.seed`) is now ignored and
+  reported once through `diagnostics`, with the value and the valid range: the
+  playback runs as if no seed had been passed. Before, it was clamped or
+  truncated without a word. A file whose `randomness.seed`, of the animation or
+  of an emitter, is not such a whole number no longer loads: it is a
+  `PerseonConfigError` that names the value and the range, also in
+  `perseon validate` and `validateAnimationOptions` (before, `1.5` loaded and
+  ran as 1). Valid seeds are taken as before.
+- **The position advances by the mean of the velocity** at the start and at the
+  end of the step, and damping is solved exactly (the same law as before: a drag
+  that grows with the square of the speed). Under acceleration, gravity and wind,
+  the same effect lands in the same place at any frame rate; with damping,
+  nearly so. The error of 0.2 braked damped particles too much, so damped
+  effects now reach farther. How much farther depends on the damping and the
+  frame rate: at 60 fps with `damping` 1 and a `dampingFactor` of 1, about 3 to
+  5 %, twice that at 30 fps, and much more with larger factors (a
+  `dampingFactor` of 3, about 7 to 14 % at 60 fps; of 10, about 24 to 48 %).
+  Under gravity a particle now falls exactly ½·g·t²; 0.2 made it fall g·t·dt/2
+  more (at 60 fps, about 4 px more after one second under a gravity of 500).
+- Point forces are applied as in 0.2: evaluated where the particle is at the
+  start of the step, with their whole impulse first. An effect with only point
+  forces moves as it did.
+- **A rotation, a scale or an alpha follows the same rule**, without the
+  forces: the step starts under its `maxVelocity`, its `acceleration` adds, the
+  clip acts, and the value advances by the mean of the velocity at the start and
+  at the end of the step. With a constant `velocity` it moves exactly as in 0.2.
+  With an `acceleration` of its own it now follows `v0·t + ½·a·t²` at any frame
+  rate; 0.2 moved it ½·a·t·dt further in the direction of the acceleration (at
+  60 fps, after one second with an acceleration of 6 rad/s², 0.05 rad more).
+- **Fields that count whole things no longer load with decimals**:
+  `emission.count`, `initialState.ensureAliveCount`, `playback.repeat`,
+  `capacity.maxAlive`, `capacity.initialPoolSize`, `performance.maxUpdateRate`,
+  `performance.warmUpMaxTicks`, and a sprite's `animationFPS` and `startFrame`,
+  as a fixed value, the bounds of a Range or the values of a List. Each is a
+  `PerseonConfigError` that names the value and the range. A Linked value is
+  still worked out while it plays.
+- A Range of `emission.count`, `initialState.ensureAliveCount` or
+  `playback.repeat` draws a whole number, each from its `min` to its `max` as
+  likely (shaped by its `distribution`, if it has one). Before, it drew a number
+  with decimals that was rounded up, so a burst of 1 to 20 almost never gave 1.
+  It still takes one draw, so nothing else moves, but seeded effects with such a
+  Range give other counts.
+- Changing one of those fields while a playback lives refuses decimals too:
+  `option(path).set()` and the shortcuts `spawnCount`, `repeat`,
+  `ensureAliveCount` and `maxPoolSize` throw a `PerseonConfigError` for a fixed
+  value, a bound of a Range or a value of a List with decimals, and the
+  shortcuts `maxUpdateRate` and `warmUpMaxTicks` report one through
+  `diagnostics` and do not apply it (`Infinity` is still no limit). A number out
+  of the domain is still clipped, with a warning.
+- A Linked `emission.count`, `initialState.ensureAliveCount` or `playback.repeat`
+  gives the whole number nearest to what its curve gives (18.3 is 18, 18.5 is
+  19). Before, it was rounded up (18.3 gave 19). So a Linked count under 0.5 is
+  now 0, and a count of 0 is not a burst: that cycle emits by its `rate`, or
+  nothing if it has none, where it used to release one particle.
+- **A custom parameter's value is taken according to its type**, for globals and
+  locals alike: `discrete` rounds to the nearest whole number before clipping;
+  `label` is set from the game only by label name, and a number or an unknown
+  name is warned once (`param(id).set`, `animation.param(id).set` and
+  `play({ params })` used to accept a number and throw on an unknown label).
+  Decimals in a `discrete` or `label` config value are rounded at load with a
+  warning; Range draws are uniform over whole numbers and Linked outputs are
+  whole numbers inside the domain. No format change.
+- **Performance.** The engine no longer allocates memory per particle or per
+  birth in its usual paths: values drawn at birth, values over the life of a
+  particle, spawn areas, shuffled lists, clamps and modifier stacks. Fewer
+  garbage collections while an effect runs.
+- Dead particles are taken out in one pass per step, in the emitter and in the
+  Pixi 8 group, which applies the removals in its `syncFrame()`; the Pixi 8 and
+  Pixi 7 groups reuse the sprites of dead particles instead of creating one per
+  birth. With tens of thousands of live particles, or many births and deaths per
+  frame, an update costs a fraction of what it did.
+- **PixiJS 7: the supported version is the last 7.x release.** The peer range
+  of `pixi.js` for PixiJS 7 goes from `^7.0.0` to `^7.4.3`, the only 7.x the
+  adapter is tested with. A game on an older 7.x gets a peer dependency warning
+  on install; moving to 7.4.3 within PixiJS 7 needs no migration.
+- **Pixi 7 and 6: removals are applied at the end of the frame.** In a layer
+  whose particles are born at the end of the draw order (the usual case, and
+  every layer that spawns at the back), the sprites of dead particles leave the
+  container in one pass at the end of the frame instead of one by one, which
+  shifted the whole list on each death. With 50 000 particles the frame takes
+  less than half the time. The price is visible only to code that inspects the
+  container's children in the middle of a frame: the sprites of particles that
+  died are still there, hidden, until that pass, and the events of a removed
+  child arrive together. A removed particle is never drawn. A layer that
+  spawns anywhere else in the order takes sprites out at once, as before.
+
+### Migrating from 0.2
+
+Most games need no change. What to check:
+
+1. **Files that no longer load.** A `randomness.seed` that is not a whole number
+   from 0 to 4294967295, and a count (`emission.count`, `ensureAliveCount`,
+   `repeat`, the capacity, the `performance` limits, a sprite's `animationFPS`
+   and `startFrame`) with decimals, as a value, a Range bound or a List value.
+   Write the whole number you want; `npx @silentstatestudio/perseon validate`
+   names each one with its path.
+2. **Effects that look different.** All of them, a little. Most visibly:
+   - seeded effects draw other values, so frames, screenshots or tests recorded
+     from a seed have to be taken again;
+   - a seeded animation now plays the same every time. To vary it, leave the
+     seed out, or give each play its own with `play({ seed })`;
+   - damped effects reach farther: a little with the usual damping, a lot with
+     a large `dampingFactor`. Check those effects and lower their damping if
+     they now go too far;
+   - a rotation, scale or alpha with an `acceleration` of its own moves
+     ½·a·t·dt less in the direction of that acceleration than in 0.2 (at 60
+     fps, a few hundredths of a radian after a second); one with only a
+     `velocity` does not change;
+   - a fast emitter no longer leaves rings;
+   - counts: a cycle gives exactly its duration times its rate, a Range of a
+     count draws other numbers, effects whose rate changes over time emit
+     somewhat fewer particles, bursts repeated with an `interval` of 0 or
+     shorter than a frame fire more often, and very short-lived particles may
+     never be drawn.
+3. **Code.**
+   - A `play({ seed })` with a value that is not a valid seed is ignored with a
+     warning (it throws under `diagnostics: 'throw'`).
+   - Count shortcuts and `option(path).set()` reject decimals in those fields.
+   - A `'label'` parameter set with a number (`param(id).set`,
+     `animation.param(id).set`, `play({ params })`) is no longer applied: it
+     only warns. An unknown label warns too, instead of throwing. Set labels by
+     name.
+   - Within a step, deaths are told before births.
+   - In the step a particle is born, its `onUpdate` gets the particle's age as
+     `elapsedSec`, not the whole step.
+   - The `rng` of `onUpdate` is shared by the playback; draw per-particle values
+     in `onInit`.
+   - A test that pumps one long frame (`fake.pump(1000)`) now advances 0.1 s:
+     pump frames of `1000 / 60` instead.
+   - For a trail that follows a moving object, call `transform.traceTo(x, y)`
+     each frame instead of writing `x` and `y`. Writing them still places the
+     origin at once, as before.
+
+### Added
+
+- `transform.set(x, y)` and `transform.traceTo(x, y)`, on the playback, each
+  emitter and each layer. `set` places the origin of the emission at once, as
+  writing `x` and `y` does. `traceTo` continues the origin's path to a point:
+  what is born during the next step is spread along the way, each particle at
+  the instant it is born, so a fast-moving trail no longer leaves one clump per
+  frame. It can be called several times a step (up to 64 points, shared
+  equally), draws no random numbers and allocates nothing after its first call.
+  A jump (`set`, or writing `x` or `y`) drops the path; before the playback
+  starts, or after it stops, `traceTo` is a jump. Emitters with a lower
+  `maxUpdateRate` of their own follow the path too: each particle is placed at
+  its instant. Writing `x` and `y` behaves as before.
+- **PixiJS 6.** A new entry, `@silentstatestudio/perseon/pixi-v6`, for PixiJS
+  6.5 and later 6.x: `Perseon`, `PixiV6Renderer`, `PixiV6ParticleAtlas` and the
+  rest of the adapter, with the same five blend modes as the PixiJS 7 adapter
+  and no `createPixiApplication`. Atlas frames are published in PixiJS 6's own
+  texture cache (`utils.TextureCache`); the atlas has no cache key. The peer
+  range of `pixi.js` is now `^6.5.0 || ^7.4.3 || ^8.5.2`.
+- **Phaser.** A new entry, `@silentstatestudio/perseon/phaser`, for Phaser 3.90
+  and Phaser 4: `Perseon` (built with a scene), `PhaserRenderer`,
+  `PhaserParticleAtlas` and the rest of the adapter. It draws one Phaser `Image`
+  per particle and needs neither Phaser nor its types installed to load; `phaser`
+  is an optional peer dependency, `^3.90.0 || ^4.2.1`. On WebGL it draws four
+  blend modes (normal, add, multiply, screen); Phaser's Canvas renderer does not
+  tint.
+- **Plain WebGL, no renderer library.** A new entry,
+  `@silentstatestudio/perseon/webgl`, draws effects on a `<canvas>` of any web
+  page with a small WebGL renderer of its own and no dependencies: `Perseon`
+  with `createStage(canvas)`, `WebGLParticleAtlas`, `AnimationFrameTicker` and
+  the rest. Several effects can share one canvas. It draws six blend modes
+  (normal, add, multiply, screen, subtract, exclusion). Where the browser has no
+  WebGL it falls back to Canvas 2D by itself, with a warning: slower (about
+  6,000 particles at 60 fps on a desktop in Chrome and Edge, about half that in
+  Firefox, where the edges of the frames also differ from WebGL), colors
+  approximated to 16 levels a channel, and no `subtract`.
+  `createStage(canvas, { backend })` chooses, and `stage.backend` tells which
+  one drew.
+- **Elements of the page, no canvas.** A new entry,
+  `@silentstatestudio/perseon/dom`, draws every particle as an element of the
+  page, inside an element you give it, with no dependencies: `Perseon` with
+  `createStage(element)`, `DomParticleAtlas` and `defineElement`, which turns a
+  texture id into text, an emoji, an SVG or any element of your page that the
+  CSS can style, and whose particles can take clicks. It is slower than the
+  WebGL entry (as a guide, at 60 fps on a desktop in Chrome and Edge, about
+  2,500 particles that are an atlas frame or a box of color, 1,500 of text or
+  emoji, 1,200 of SVG, and 400 of text or SVG with an animated color; Firefox
+  takes about twice as long a frame). Frames of an atlas are not
+  tinted in this version. It draws every blend mode but `subtract` as CSS `mix-blend-mode`
+  (`add` as `plus-lighter`) against the page under the effect, at about 500
+  particles at 60 fps; `subtract` draws as normal. The stage gives its element
+  `position: relative` if it was `static`, when the first effect is played, and
+  gives it back when it is destroyed. A template function that fails draws empty
+  and warns once.
+
+### Fixed
+
+- Slow motion no longer updates in jumps, and a display running at
+  `maxUpdateRate` no longer skips frames (see "Changed").
+- A particle is no longer drawn one frame after its life is over.
+- The warm-up no longer stops one step short of its `simulateTime`.
+- A weighted List whose weights add up past 16 777 216 picks each value with its
+  share: the running sum is kept in double precision.
+- Pixi 8 adapter: particle colors are right on the oldest supported Pixi 8
+  releases. On 8.5.2 a tinted particle was drawn with red and blue swapped (a
+  red particle came out blue); current Pixi 8 releases were not affected.
+- Pixi 7 adapter, atlases: a frame id your game keeps only in Pixi's global
+  texture cache is no longer overwritten or removed by an atlas; a spritesheet
+  that fails halfway, or a load overtaken by a newer one, leaves nothing behind
+  in that cache; taking over an id from another atlas no longer logs a Pixi
+  warning; replacing an atlas no longer fails when Pixi cannot unload the old
+  image (a warning is logged instead); and invalid atlas data is reported as
+  such even when that unload fails too.
+- Pixi 7 adapter: with more than 16 383 particles in a layer, the last particle
+  of each full buffer was drawn as half a quad on WebGL 2. A layer's buffers now
+  hold 16 383 particles each.
+- Pixi 7 adapter, atlases: a spritesheet of more than 1000 frames with an
+  invalid frame made `load` hang for ever. A sheet is now parsed in one go, so
+  it fails with the error instead; loading a very large sheet takes one longer
+  step rather than several short ones.
+- Pixi 8 adapter, atlases: replacing an atlas no longer fails when Pixi cannot
+  unload the old image (a warning is logged instead); invalid atlas data is
+  reported as such even when that unload fails too; taking over a frame id from
+  another atlas no longer logs a Pixi warning; a spritesheet that fails halfway
+  is released; and a spritesheet with more than 1000 frames, one of them
+  invalid, now makes `load` fail instead of leaving it pending for ever.
+
 ## [0.2.0] - 2026-11-25
 
 This version **breaks the effect format**: a file made for 0.1 does not load in
@@ -352,6 +671,7 @@ is rather than what changed in it. The [README](README.md) has the full guide.
 
 See "Known limits" in the [README](README.md).
 
+[0.3.0]: https://github.com/silentstatestudio/perseon/releases/tag/v0.3.0
 [0.2.0]: https://github.com/silentstatestudio/perseon/releases/tag/v0.2.0
 [0.1.1]: https://github.com/silentstatestudio/perseon/releases/tag/v0.1.1
 [0.1.0]: https://www.npmjs.com/package/@silentstatestudio/perseon/v/0.1.0

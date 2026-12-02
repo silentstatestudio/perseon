@@ -18,13 +18,13 @@ export type SingleTextureOption = string
 export interface SpriteAnimationOptions {
     /** The frames, in order, each a texture id. */
     textures: SingleTextureOption[]
-    /** Frames per second. Defaults to 12. */
+    /** Frames per second: a whole number. Defaults to 12. */
     animationFPS?: number
     /** Whether it starts again after the last frame. Defaults to `true`. */
     animationLoop?: boolean
     /**
      * Starting frame for the animation. Undefined means it will start from the first frame.
-     * Can be set to a random frame by using value of -1.
+     * Can be set to a random frame by using value of -1. A whole number.
      */
     startFrame?: number
 }
@@ -181,9 +181,16 @@ export interface ParticleLayerOptions {
 }
 
 /**
- * The random generator a particle hook draws from: its emitter's, seeded with
- * the playback. Drawing from it, rather than from `Math.random`, keeps a seeded
- * animation the same on every replay, hooks included.
+ * The random generator a particle hook draws from: the one the engine draws
+ * the particle's own values from. In an `onInit` it goes on with the sequence
+ * of the particle being born, which is seeded from its emitter's seed and its
+ * birth number, so it does not depend on what other particles drew. An
+ * `onUpdate` draws from the playback's shared generator, wherever the last
+ * birth left it: what it draws repeats only with the same sequence of steps
+ * and depends on which other particles drew before, but it never changes the
+ * birth values of any particle. Drawing from it, rather than from
+ * `Math.random`, keeps a seeded animation the same on every replay, hooks
+ * included.
  */
 export interface ParticleHookRandom {
     /** The next number of the sequence, from 0 (inclusive) to 1 (exclusive). */
@@ -236,7 +243,7 @@ export interface ParameterInitOptions {
     particle: ParticleItem
     /** The emitter that spawned it. */
     emitter: ParticleHookEmitter
-    /** Its emitter's random generator. */
+    /** The particle's random generator (`ParticleHookRandom`). */
     rng: ParticleHookRandom
 }
 

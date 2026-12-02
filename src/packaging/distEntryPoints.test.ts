@@ -20,7 +20,7 @@ import { describeDist, distBuilt, distPath as dist, itDistExists } from './distS
  */
 
 // What each entry point must export by name lives in `entryPoints.json`, which the check that installs
-// the real tarball in a clean consumer reads too. `pixi-v7` and `pixi-v8` share names; the engine they
+// the real tarball in a clean consumer reads too. `pixi-v6`, `pixi-v7`, `pixi-v8`, `phaser`, `webgl` and `dom` share names; the engine they
 // pull in is the same chunk.
 const NAME_LISTS = JSON.parse(readFileSync(new URL('./entryPoints.json', import.meta.url), 'utf8')) as Record<
     string,

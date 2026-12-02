@@ -11,17 +11,22 @@ body:
     attributes:
       label: Perseon version
       description: The version of `@silentstatestudio/perseon` you use.
-      placeholder: "0.2.0"
+      placeholder: "0.3.0"
     validations:
       required: true
   - type: dropdown
     id: pixi-version
     attributes:
-      label: PixiJS version
+      label: PixiJS or Phaser version
       options:
         - PixiJS v8
         - PixiJS v7
-        - No PixiJS
+        - PixiJS v6
+        - Phaser 4
+        - Phaser 3
+        - Plain web page (the /webgl entry)
+        - Plain web page, particles as elements (the /dom entry)
+        - None of these (my own renderer, or no drawing)
     validations:
       required: true
   - type: input

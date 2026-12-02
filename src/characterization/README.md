@@ -80,19 +80,24 @@ describe('[Dnn] what the difference is about', () => {
   returns `frames[k]`, the state after `k` pumps (`frames[0]` is right after
   `play()`). Each particle has a birth-order `id`, its position in the playback's
   space, `vx`/`vy` (the velocity the engine holds, px/s, through
-  `surface.particleVelocity` — never derive it from positions: that is the step
-  mean, and D04 shifts it), rotation, scale, alpha, tint, anchor and texture source.
+  `surface.particleVelocity` — never derive it from positions: the position advances
+  by the mean of the velocities at the start and at the end of the step, D04, so a
+  finite difference gives that mean), rotation, scale, alpha, tint, anchor and
+  texture source.
 - `seed` is the animation's; `play: { seed, parent, x, y, emit }` places one
-  playback, and its `seed` is that playback's own. Recycling and seeded plays go
-  through `stage.play`, never `stage.animation.play`.
+  playback, and its `seed` is that playback's own (without one, the playback takes
+  the animation's). Recycling and seeded plays go through `stage.play`, never
+  `stage.animation.play`.
 - `beforeFrame(frame, playback, stage)` acts between frames — through `surface.ts`.
 - `createStage(config, { seed })` is the lower level: several `play()`s, pool
   recycling, `pump(deltaMS, times)` and `snapshot()` at will.
 - Defaults: seed `1`, frames of 20 ms, one emitter emitting one particle with a
-  100 s life, no forces, no ids. Angles are in radians. A particle born on a frame
-  has already been integrated over that frame (100 px/s → `x = 2` on frame 1).
+  100 s life, no forces, no ids. Angles are in radians. A newborn particle advances
+  only its age, from its birth instant to the end of the step: the first one is born
+  at the start of the first frame, so its age there is the whole frame (100 px/s →
+  `x = 2` on frame 1).
 - **Some reference numbers** (for example the ones in D01, D02 and D04) were taken
-  with `deltaMS: 1000 / 60` (30 frames in D01 and D04; 50 or 60 in D02), not with the 20 ms default: a test that
+  with `deltaMS: 1000 / 60` (30 frames in D01 and D04; 50 or 60 in D02, where the last live frame of the 60 is 59), not with the 20 ms default: a test that
   checks them passes those options.
 - Configs: `singleLayer(layer, emitter, animation)` or
   `animation({ emitters: [emitter({ particles: layer(…) })] })`. Their input types
@@ -107,5 +112,11 @@ describe('[Dnn] what the difference is about', () => {
   `[Dnn]`, no `status`).
 - `seededReplay.golden.test.ts` replays seeded scenes frame by frame and compares a
   digest of the exact bits of every live particle. If it fails after a deliberate
-  change of behavior, regenerate the expected values with `PERSEON_GOLDEN_PRINT=1`
-  and say in the change why they moved.
+  change of behavior, regenerate the expected values with `PERSEON_GOLDEN_PRINT=1`,
+  and before keeping them:
+    - write down, for **every** scene whose values moved, why it moved (which change
+      of behavior reaches it); a scene that moved with no reason that reaches it is a
+      bug, not a new value;
+    - check that the new values are reproducible: the same values from two separate
+      processes, and the same values with the file run alone and inside the whole
+      suite.

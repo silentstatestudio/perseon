@@ -384,7 +384,8 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.start(true)
         tick(emitter, 1000)
 
-        expect(emitter.numberOfParticles).toBe(3)
+        // Born at 0 and 0.5 s; the one at 1 s is the end of the step, and belongs to the next one.
+        expect(emitter.numberOfParticles).toBe(2)
 
         emitter.playback.destroy()
     })
@@ -403,18 +404,17 @@ describe('Emitter runtime behavior', () => {
 
         emitter.playback.start(true)
 
-        for (let cycle = 0; cycle < 3; cycle += 1) {
-            tick(emitter, 100)
-            expect(emitter.spawn).toBe(false)
-
-            tick(emitter, 200)
+        // Four cycles (the first and three repeats), open over [0.3·k, 0.3·k + 0.1). A cycle due at the end of a
+        // step opens at the start of the next one.
+        for (let cycle = 0; cycle < 4; cycle += 1) {
+            tick(emitter, 50)
             expect(emitter.spawn).toBe(true)
+
+            tick(emitter, 250)
+            expect(emitter.spawn).toBe(false)
         }
 
-        tick(emitter, 100)
-        expect(emitter.spawn).toBe(false)
-
-        tick(emitter, 200)
+        tick(emitter, 300)
         expect(emitter.spawn).toBe(false)
 
         emitter.playback.destroy()
@@ -460,16 +460,14 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.start(false)
         emitter.spawn = true
 
-        for (let cycle = 0; cycle < 2; cycle += 1) {
-            tick(emitter, 200)
-            expect(emitter.spawn).toBe(false)
-
-            tick(emitter, 200)
+        // Three cycles (the host's and two repeats), open over [0.2·k, 0.2·k + 0.1).
+        for (let cycle = 0; cycle < 3; cycle += 1) {
+            tick(emitter, 50)
             expect(emitter.spawn).toBe(true)
-        }
 
-        tick(emitter, 200)
-        expect(emitter.spawn).toBe(false)
+            tick(emitter, 150)
+            expect(emitter.spawn).toBe(false)
+        }
 
         tick(emitter, 200)
         expect(emitter.spawn).toBe(false)
@@ -577,16 +575,17 @@ describe('Emitter runtime behavior', () => {
 
         emitter.playback.start(true)
 
+        // The first cycle lasts 0.1 s and the second 0.4 s: open over [0, 0.1) and [0.2, 0.6).
         tick(emitter, 200)
         expect(emitter.spawn).toBe(false)
 
         tick(emitter, 200)
         expect(emitter.spawn).toBe(true)
 
-        tick(emitter, 200)
+        tick(emitter, 150)
         expect(emitter.spawn).toBe(true)
 
-        tick(emitter, 300)
+        tick(emitter, 100)
         expect(emitter.spawn).toBe(false)
 
         emitter.playback.destroy()
@@ -1005,12 +1004,12 @@ describe('Emitter runtime behavior', () => {
         emitter.playback.destroy()
     })
 
-    test('lifeElapsed source clamps to last curve value when lifetime is infinite', () => {
+    test('lifeElapsed source clamps to last curve value past the end of the curve', () => {
         const emitter = createEmitter({
             emission: { count: 1 },
             particle: {
                 texture: textureSource,
-                // no lifetime → defaults to Infinity
+                // The helper's lifetime: 10 s.
                 alpha: {
                     value: {
                         sourceParameterId: 'lifeElapsed',
@@ -1027,8 +1026,8 @@ describe('Emitter runtime behavior', () => {
         })
 
         emitter.playback.start(true)
-        tick(emitter, 10000) // 10s elapsed — beyond curve range (0-5s)
-        // lifeElapsed=10 > curve end x=5 → clamps to last y=0.8
+        tick(emitter, 9000) // 9 s elapsed, beyond the curve's range (0-5 s), short of the lifetime
+        // lifeElapsed=9 > curve end x=5 → clamps to last y=0.8
         expect(emitter.particles[0].alpha).toBeCloseTo(0.8)
 
         emitter.playback.destroy()
@@ -1202,10 +1201,11 @@ describe('ParameterSampler geometry helpers', () => {
             rotation: Math.PI / 2,
         })
 
-        const point = sample(mockRng)
+        const point = new Float64Array(2)
+        sample(mockRng, point)
 
-        expect(point.x).toBeCloseTo(10)
-        expect(point.y).toBeCloseTo(22)
+        expect(point[0]).toBeCloseTo(10)
+        expect(point[1]).toBeCloseTo(22)
     })
 })
 
@@ -1294,7 +1294,7 @@ describe('ParameterSampler value helpers', () => {
             selectionMode: 'ordered' as const,
             values: [{ value: 'first' }, { value: 'second' }],
             stateSlot: 0,
-            cumulativeWeights: new Float32Array(),
+            cumulativeWeights: new Float64Array(),
             totalWeight: 0,
         }
 
@@ -1320,7 +1320,7 @@ describe('ParameterSampler value helpers', () => {
                 { value: 'heavy', weight: 3 },
             ],
             stateSlot: 0,
-            cumulativeWeights: new Float32Array([1, 4]),
+            cumulativeWeights: new Float64Array([1, 4]),
             totalWeight: 4,
         }
 

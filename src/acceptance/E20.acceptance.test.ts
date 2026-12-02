@@ -54,7 +54,7 @@ describe('E20: boom.play({ seed: eventId }) reproduces', () => {
 
         // ── the scenario code ──
         boom.play({ parent: world, x, y, seed: 42 })
-        boom.play({ parent: world, x, y, seed: 7 }) // another event, which moves the ordinal the default seed derives from
+        boom.play({ parent: world, x, y, seed: 7 }) // another event in between, with its own seed
         boom.play({ parent: world, x, y, seed: 42 })
         // ── end ──
         const bySeedRoot = bornByRoot(stage, 6)

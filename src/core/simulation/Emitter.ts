@@ -3,8 +3,10 @@ import { ParticleLayer } from './ParticleLayer'
 import { ParameterHandle, UNGUARDED } from './ParameterHandle'
 import { ParticlePool } from './ParticlePool'
 import { EmissionScheduler } from './EmissionScheduler'
+import { PATH_MASK, type EmissionPath } from './EmissionPath'
 import { FrameGate } from './FrameGate'
-import { particleIndexToEvict, spawnInsertIndex } from './particleLimitStrategies'
+import { WARM_UP_TIME_TOLERANCE_SECONDS } from './warmUpStep'
+import { oldestParticleIndex, randomEvictionRank, spawnInsertIndex } from './particleLimitStrategies'
 import { createParticleProgramContext } from './particleProgramContext'
 import { migrateLayerParticles, migrateListState } from './layerMigration'
 import { pointForceFactorNode } from '../parameters/programLayout'
@@ -17,15 +19,16 @@ import { ParameterStore } from '../parameters/ParameterStore'
 import { sanitizeEmitterParameter } from '../parameters/parameterValidation'
 import { ParameterTypeChecker } from '../parameters/ParameterTypeChecker'
 import { REMOVED } from './instanceNodes'
-import { SeededRNG } from '../utils/SeededRNG'
+import { SeededRNG, mixSeed32, streamSeed } from '../utils/SeededRNG'
 import type { EmitterEventTrigger, ParticleEventTrigger } from '../events'
 import type { RandomListSlotAllocator, RandomListState } from '../types'
 import type { IRenderNode, IRenderer, IShape } from '../rendering'
 import type {
     CompiledEmitterParameters,
     CompiledParticleInitOptions,
+    CompiledParticleParameters,
     CompiledPointForce,
-    EmitterOptions,
+    RandomnessSeedMode,
     EmitterUpdateOptions,
     ParticleLayerOptions,
     ParticleHookEmitter,
@@ -36,6 +39,20 @@ import type {
     PointValue,
     VectorValue,
 } from '../types'
+
+/**
+ * Mixed into an emitter's seed to get the base of its births' seeds. The mix
+ * is on the number itself, outside the string keys of `SeededRNG.deriveSeed`,
+ * so no emitter id can derive the same stream.
+ */
+const BIRTH_STREAM_SALT = 0x2f6e2b1d
+
+/**
+ * Mixed into the seed of a birth to get its insertion depth under the
+ * `'random'` spawn strategy, so that depth is independent of the rank
+ * `killRandom` takes from the same seed.
+ */
+const INSERT_DEPTH_SALT = 0x5bd1e995
 
 /** The values of an emitter its program and its instance write (`Emitter.writeValue`). */
 export interface EmitterValues {
@@ -79,6 +96,10 @@ const poolOwnerOf = (data: EmitterData, index: number): string => {
     return owner
 }
 
+/** Whether a layer program calls an `onInit` or `onUpdate` of its options: host code that can write a particle's age. */
+const layersCallHostHooks = (layers: readonly CompiledParticleParameters[]): boolean =>
+    layers.some((layer) => layer.onInit !== null || layer.onUpdate !== null)
+
 /** An emitter or a layer as an event names it (`PerseonEvent`). */
 interface EventRef {
     readonly id: string | undefined
@@ -116,6 +137,22 @@ export class Emitter {
      */
     public transformX: number = 0
     public transformY: number = 0
+    /**
+     * The path `traceTo` draws on this emitter's transform; `null` until its first call.
+     *
+     * @internal For its view's `transform`.
+     */
+    public transformPath: EmissionPath | null = null
+
+    /**
+     * Where the birth in hand starts from: the three levels of the emission
+     * transform, each at its point of its path, written by `_spawnParticle`
+     * before it asks the pool for the particle and read by `ParticleItem.init`.
+     *
+     * @internal For the particle it gives birth to.
+     */
+    public birthX: number = 0
+    public birthY: number = 0
 
     protected _pool: ParticlePool<ParticleItem>
 
@@ -151,20 +188,36 @@ export class Emitter {
 
     protected _compiledParameters: CompiledEmitterParameters
 
-    protected _rng: SeededRNG
     /**
-     * The generator's next draw, as a function: what the spawn and limit strategies
-     * take. Reads `_rng` on every call, so a reseed that replaces it is followed.
+     * This emitter's own generator, for its own draws only: its start setters
+     * and the arming of each cycle (its emit setters and `'emitter'` locals),
+     * its per-step setters, and the `'emitter'` locals a live change adds. No
+     * birth draws from it, so it never depends on how many particles were born.
+     * Each session reseeds it.
      */
-    protected readonly _nextRandom = () => this._rng.next()
+    protected readonly _rng: SeededRNG = new SeededRNG(0)
+    /** The playback's generator of the births (`PlaybackInstance.birthRng`), reseeded by each birth. */
+    protected readonly _birthRng: SeededRNG
+    /** What the seed of each birth of the session is derived from (`streamSeed`); set when the session begins. */
+    protected _birthBase: number = 0
+    /** How many births this session has attempted: the number of the next one, dropped ones included. */
+    protected _births: number = 0
     /**
      * What a birth hands the pool, built at the first birth and refilled with the
      * layer on every one. The particle reads it inside `init` and keeps nothing.
      */
     protected _birthOptions: CompiledParticleInitOptions | null = null
     /**
+     * What a particle's first advance, by its age, hands `updatePhysics`:
+     * built at the first birth with an age, refilled on every one. Apart from
+     * `_particleContext`, whose `elapsedSec` keeps the whole step: one shared
+     * value rewritten for every birth made the step box a number for every
+     * live particle.
+     */
+    protected _firstAdvance: ParticleProgramContext | null = null
+    /**
      * What every operation of this emitter's particles receives, built once
-     * and reused for every particle and tick. Its `rng` follows `_rng`.
+     * and reused for every particle and tick. Its `rng` is `_birthRng`.
      */
     protected _particleContext: ParticleProgramContext
     /**
@@ -175,23 +228,28 @@ export class Emitter {
     protected _updateOptions: EmitterUpdateOptions | null = null
     /** What the particle hooks of the generation in force are handed as `emitter` (`hookEmitter`). */
     protected _hookEmitter: ParticleHookEmitter | null = null
-    /**
-     * Seed to return to when a session begins. `undefined` means this emitter does
-     * not replay: either it asked for `'auto'`, or it inherits from an unseeded animation.
-     */
-    protected _initialRngSeed: number | undefined
-    /** Kept so an inherited seed can be re-derived when the playback is reseeded. */
-    protected _randomness: EmitterOptions['randomness']
+    /** How it seeds itself (`randomness.seedMode`); `undefined` inherits from the playback. */
+    protected readonly _seedMode: RandomnessSeedMode | undefined
+    /** Its own seed, sanitized: read only in `'fixed'` mode. */
+    protected readonly _fixedSeed: number
     /**
      * What this emitter's seed is derived from: its id, or its declaration index
-     * when it has none. Fixed when it is built, so a reseed derives every emitter
-     * from its own key.
+     * when it has none. Fixed when it is built, so every session derives every
+     * emitter from its own key.
      */
     protected readonly _derivationKey: string
 
-    /** This emitter's own frame gate (`performance.maxUpdateRate`). Simulated
-     *  time is the animation's, read through `elapsedTotal`. */
+    /**
+     * This emitter's own frame gate (`performance.maxUpdateRate`), in use only
+     * while it declares a rate below the animation's (`_ownRate`). It counts
+     * the real time of the animation's steps; the simulated time they carried
+     * waits in `_heldSec` until it opens.
+     */
     protected _gate: FrameGate = new FrameGate()
+    /** Whether this emitter runs slower than its animation, behind `_gate`. */
+    protected _ownRate: boolean = false
+    /** Simulated time of the animation's steps `_gate` has not let through yet, in seconds. */
+    protected _heldSec: number = 0
     /** Emission state machine: start delay → emit → duration → gap → repeat. */
     protected _scheduler: EmissionScheduler
     /** See `opened`. */
@@ -216,7 +274,47 @@ export class Emitter {
     /** This emitter's `'emitter'` locals by slot: what the compiled reads index. */
     public readonly emitterLocalValues: readonly number[]
 
-    protected _liveParticles: ParticleItem[] = []
+    /**
+     * The live particles in birth order. A death leaves its slot empty
+     * (`null`) instead of shifting the rest: the pool can hand the same item to
+     * a birth in the same step, so the mark is the slot's, not the
+     * particle's. The empty slots are packed out in one pass that keeps the
+     * order (`_compact`): when a step starts, for the slots that retirements
+     * made outside a step left empty, at the end of the step, and before
+     * anything outside the step reads the list.
+     */
+    protected _liveParticles: (ParticleItem | null)[] = []
+    /** How many slots of `_liveParticles` hold a particle. */
+    protected _aliveCount: number = 0
+    /** The lowest empty slot of `_liveParticles`; meaningful while the list has empty slots (its length is above `_aliveCount`). */
+    protected _firstHole: number = 0
+    /** Every slot of `_liveParticles` before this one is empty. */
+    protected _firstLive: number = 0
+    /**
+     * Whether the render groups are behind the particles: a step moved live
+     * particles, or a particle joined or left a group, since the groups were
+     * last synced (`syncLayers`).
+     */
+    protected _needsSync: boolean = false
+    /**
+     * Whether something other than the engine's own step can write a
+     * particle's age: a `ParticleClass` of the host, or a layer with an
+     * `onInit` or `onUpdate`. Read when the emitter is built and when its
+     * programs change.
+     */
+    protected _hostMayWriteAge: boolean
+    /** Whether the pool builds a `ParticleClass` of the host, whose code can write anything of a particle. */
+    protected readonly _ownParticleClass: boolean
+    /**
+     * Whether the first live particle is the oldest, so `killOldest` can evict
+     * it without scanning. Every live particle is stepped by the same time and
+     * a birth starts at 0 and is appended, so the ages never increase along
+     * the list while only the engine writes them; a tie goes to the lowest
+     * slot, as the scan does. Off while the host may write an age, and from a
+     * step a listener broke off (the particles it left unstepped are younger
+     * than the ones after them) until the next `reset()`.
+     */
+    protected _oldestIsFirst: boolean = false
     /**
      * Length of `mem` every particle of this emitter gets: the most any of its
      * layers' programs asks for, because the pool hands one particle to any
@@ -254,7 +352,7 @@ export class Emitter {
         this._renderNode.visible = this._initialVisible
 
         this._scheduler = new EmissionScheduler({
-            spawnParticle: () => this._spawnParticle(),
+            spawnParticle: () => this._spawnParticle(true),
             onEmissionArming: () => {
                 // Emission just turned on — fresh cycle for this emitter.
                 // Draw the `'emitter'` locals it reads and run the emit setters
@@ -297,6 +395,8 @@ export class Emitter {
                     this,
                 ),
         )
+        this._ownParticleClass = options.ParticleClass !== undefined && options.ParticleClass !== ParticleItem
+        this._hostMayWriteAge = this._ownParticleClass || layersCallHostHooks(compiled.layers)
         this._layerSelectionState = Array.from({ length: compiled.layerSelectionSlotCount }, () => [])
         for (const layer of compiled.layers) {
             this._particleMemSize = Math.max(this._particleMemSize, layer.layout.size)
@@ -313,20 +413,13 @@ export class Emitter {
         this.writeMaxUpdateRate(options.performance?.maxUpdateRate)
         this.writeWarmUpMaxTicks(options.performance?.warmUpMaxTicks)
 
-        // RNG. No declared mode means "inherit": a seed derived from the animation's,
-        // so the whole animation replays while each emitter still runs its own stream.
-        this._randomness = options.randomness
+        // Seeds: which one each session begins from is decided in `begin`.
+        this._seedMode = options.randomness?.seedMode
+        this._fixedSeed = sanitizeEmitterParameter('seed', options.randomness?.seed ?? 0)
         // The playback pushes this emitter once built, so its length is our index.
         this._derivationKey = options.id ?? String(playback.emitters.length)
-        const seedMode = options.randomness?.seedMode
-        this._initialRngSeed =
-            seedMode === 'fixed'
-                ? sanitizeEmitterParameter('seed', options.randomness?.seed ?? 0)
-                : seedMode === 'auto'
-                  ? undefined
-                  : playback.deriveEmitterSeed(this._derivationKey)
-        this._rng = this._initialRngSeed !== undefined ? new SeededRNG(this._initialRngSeed) : new SeededRNG()
-        this._particleContext = createParticleProgramContext(this, this._rng)
+        this._birthRng = playback.birthRng
+        this._particleContext = createParticleProgramContext(this)
 
         // Local parameters, compiled with the animation: this emitter's store
         // holds only the root's `'emitter'` locals it reads, and draws them in
@@ -538,7 +631,7 @@ export class Emitter {
      * `spawn = false`: it can be opened again.
      */
     public get isFinished(): boolean {
-        return this.isExhausted && this._liveParticles.length === 0
+        return this.isExhausted && this._aliveCount === 0
     }
 
     public get isEmitting(): boolean {
@@ -600,7 +693,9 @@ export class Emitter {
     /**
      * Simulation rate, under the same inherit-or-lower rule as
      * `warmUpMaxTicks`: the animation's rate is the ceiling, since the engine gates
-     * the whole animation before an emitter ever sees a frame. A shortcut of
+     * the whole animation before an emitter ever sees a frame. Only a rate below
+     * the animation's gives the emitter a gate of its own, which counts real
+     * time like the animation's. A shortcut of
      * `set` on `performance.maxUpdateRate`, with the inheriting and the getter
      * of `warmUpMaxTicks`; the one in force is `effectiveMaxUpdateRate`.
      */
@@ -643,9 +738,7 @@ export class Emitter {
         value: number | undefined,
     ) {
         const playback = this.playback
-        if (value !== undefined && !ParameterTypeChecker.isPositiveNumber(value)) {
-            return playback.reportPerformanceRefused(name, value)
-        }
+        if (value !== undefined && playback.refusesPerformance(name, value)) return
         // Whole, in the instance's tick: the holders below are read from the overlay as it is when it is applied.
         if (playback.inTick) return playback.defer(`emitter.${name}`, () => this._setPerformance(path, name, value))
         if (value !== undefined) {
@@ -664,25 +757,52 @@ export class Emitter {
         playback.overlay = { holders }
     }
 
-    /** Re-apply the effective rate to the frame gate. Called when the animation's changes. */
+    /**
+     * Re-apply the effective rate to the frame gate, and decide whether the
+     * emitter needs one: only when it runs slower than its animation. Called
+     * when the animation's rate or this emitter's changes. An emitter that
+     * stops needing its gate drops what it held, which is less than one
+     * interval of its rate.
+     */
     public refreshInheritedPerformance() {
-        this._gate.maxUpdateRate = this.effectiveMaxUpdateRate
+        const rate = this.effectiveMaxUpdateRate
+        this._gate.maxUpdateRate = rate
+        // Intervals, not rates: `1 / x` does not always give `x` back, and an emitter that declares the
+        // animation's own rate must not get a gate of its own for the last digit.
+        const declared = this._maxUpdateRateOverride
+        this._ownRate = declared !== undefined && 1 / declared > this.playback.minUpdateInterval
+        if (!this._ownRate) {
+            this._gate.reset()
+            this._heldSec = 0
+        }
     }
 
-    /** Whether this emitter still has warm-up time and ticks left to spend. */
+    /**
+     * Whether this emitter still has warm-up time and ticks left to spend. The
+     * time is compared with a tolerance: the steps add up in floating point,
+     * and half a second at 60 Hz sums to a hair under it.
+     */
     public get hasWarmUpBudget(): boolean {
-        return this._warmUpElapsed < this._simulateTime && this._warmUpTicks < this.effectiveWarmUpMaxTicks
+        return (
+            this._warmUpElapsed < this._simulateTime - WARM_UP_TIME_TOLERANCE_SECONDS &&
+            this._warmUpTicks < this.effectiveWarmUpMaxTicks
+        )
     }
 
     // ── Population ──────────────────────────────────────────────────────────
 
     public get numberOfParticles(): number {
-        return this._liveParticles.length
+        return this._aliveCount
     }
 
-    /** Read-only view of the live particles. Used by tests and adapters. */
+    /**
+     * Read-only view of the live particles, in birth order. Used by tests and
+     * adapters. Packed when it is read, with no gaps. It is the emitter's own
+     * array, not a copy: kept from an earlier read and walked in the middle of
+     * a step, it can hold `null` where a particle died in that step.
+     */
     public get particles(): readonly ParticleItem[] {
-        return this._liveParticles
+        return this._packedParticles()
     }
 
     /** Read-only view of this emitter's Particle Layers, in compiled order. */
@@ -798,6 +918,7 @@ export class Emitter {
 
     // ── Animation-shared reads (what the compiled closures ask the emitter for) ──
 
+    /** This emitter's own generator (`_rng`): not the one its particles draw from, which is `particleContext.rng`. */
     public getRng(): SeededRNG {
         return this._rng
     }
@@ -984,7 +1105,7 @@ export class Emitter {
      * the tick, and a particle takes its shape at birth.
      */
     public retargetRegion(from: IShape, to: IShape) {
-        for (const particle of this._liveParticles) {
+        for (const particle of this._packedParticles()) {
             if (particle.killShape === from) particle.killShape = to
         }
     }
@@ -992,7 +1113,7 @@ export class Emitter {
     /** Clear a removed point force's factor from every live particle of this emitter. */
     public forgetPointForce(id: string) {
         const node = pointForceFactorNode(id)
-        for (const particle of this._liveParticles) {
+        for (const particle of this._packedParticles()) {
             const slot = particle['layer']?.compiledParameters.layout.slotOf(node, 'pointForceFactor')
             if (slot !== undefined) particle['mem'][slot] = 0
         }
@@ -1025,7 +1146,7 @@ export class Emitter {
         if (layer === undefined || layer.aliveCount === 0) return marks
         const slots = layer.compiledParameters.layout.entries.filter((entry) => entry.role === 'linked')
         if (slots.length === 0) return marks
-        for (const particle of this._liveParticles) {
+        for (const particle of this._packedParticles()) {
             if (particle['layer'] !== layer) continue
             for (const slot of slots) marks.add(particle['mem'][slot.index])
         }
@@ -1068,6 +1189,11 @@ export class Emitter {
         for (const program of programs.layers) {
             this._particleMemSize = Math.max(this._particleMemSize, program.layout.size)
         }
+        // A hook that comes with the new programs may write an age from now on; one that goes
+        // leaves the ages it wrote in place, so only a `reset()` turns the shortcut back on.
+        this._hostMayWriteAge = this._ownParticleClass || layersCallHostHooks(programs.layers)
+        if (this._hostMayWriteAge) this._oldestIsFirst = false
+        const live = this._packedParticles()
         this._layers.forEach((layer, index) => {
             const previous = layer.compiledParameters
             const program = programs.layers[index]
@@ -1077,21 +1203,14 @@ export class Emitter {
                 (factor) => !program.uniformForceFactors.includes(factor),
             )
             if (dropped.length > 0) {
-                for (const particle of this._liveParticles) {
+                for (const particle of live) {
                     if (particle['layer'] !== layer) continue
                     for (const factor of dropped) particle[factor] = 0
                 }
             }
             const regrouped = layer.useProgram(program)
             if (layer.aliveCount === 0 && !regrouped) return
-            migrateLayerParticles(
-                this._liveParticles,
-                layer,
-                previous,
-                program,
-                this._particleContext,
-                this._particleMemSize,
-            )
+            migrateLayerParticles(live, layer, previous, program, this._particleContext, this._particleMemSize)
             if (regrouped) this._drawAgain(layer)
         })
     }
@@ -1102,7 +1221,7 @@ export class Emitter {
      * `'random'` one cannot repeat.
      */
     protected _drawAgain(layer: ParticleLayer) {
-        const particles = this._liveParticles
+        const particles = this._packedParticles()
         // `'front'` put each one before the older ones: the newest first.
         if (this._particleSpawnStrategy === 'front') {
             for (let i = particles.length - 1; i >= 0; i--) {
@@ -1127,7 +1246,7 @@ export class Emitter {
         const scale = options.scale?.maxVelocity ?? -1
         const rotation = options.rotation?.maxVelocity ?? -1
         const alpha = options.alpha?.maxVelocity ?? -1
-        for (const particle of this._liveParticles) {
+        for (const particle of this._packedParticles()) {
             if (particle['layer'] !== layer) continue
             particle.maxVelocityX = kinetics
             particle.maxVelocityY = kinetics
@@ -1141,14 +1260,31 @@ export class Emitter {
     // ── Lifecycle ───────────────────────────────────────────────────────────
 
     /**
-     * Arm this emitter for a play session: back to its seed and an empty session,
-     * then its start setters, and its emission open (or left closed). Called by
-     * the playback's `_beginSession` once the `'playback'` locals are drawn.
+     * Arm this emitter for a play session: its seed for the session and an
+     * empty session, then its start setters, and its emission open (or left
+     * closed). Called by the playback's `_beginSession` once the session's
+     * seeds are set and the `'playback'` locals drawn.
+     *
+     * The seed: in `'fixed'` mode its own; inheriting, one derived from the
+     * playback's session seed (the declared one, or the session's variation
+     * seed); in `'auto'` mode, one derived from the variation seed even when the
+     * playback declares one. Derived by the emitter's id, so siblings never share
+     * a stream and reordering the animation changes nothing; an emitter without
+     * an id derives by its declaration index, stable only while the order is.
+     * Its own generator starts from that seed, and the seeds of its births from
+     * another one derived from it, so the two never share a sequence.
      */
     public begin(emit: boolean) {
-        if (this._initialRngSeed !== undefined) {
-            this._rng.reseed(this._initialRngSeed)
-        }
+        const playback = this.playback
+        const seed =
+            this._seedMode === 'fixed'
+                ? this._fixedSeed
+                : SeededRNG.deriveSeed(
+                      this._seedMode === 'auto' ? playback.variationSeed : playback.sessionSeed,
+                      this._derivationKey,
+                  )
+        this._rng.reseed(seed)
+        this._birthBase = mixSeed32((seed ^ BIRTH_STREAM_SALT) >>> 0)
         this.reset()
 
         this._compiledParameters.onStartSetters.forEach((setter) =>
@@ -1162,17 +1298,41 @@ export class Emitter {
     }
 
     /**
-     * One frame of this emitter: its own frame gate, then linked local
-     * parameters and the emitter's Linked `rate` / `duration`, emission, the
-     * particle loop, and the visual sync of every layer.
+     * One step of the animation, for this emitter. In the warm-up it only
+     * steps while it has warm-up left, and spends it. Then, with a rate of its
+     * own, its gate counts the real time and the simulated time waits until it
+     * opens; without one, it steps by the animation's step as it is. The
+     * render groups are synced by the animation at the end of its step
+     * (`syncLayers`), not here.
      *
-     * @param warmUp whether this frame is part of the pre-roll. It changes one
+     * @internal For its playback (`PlaybackInstance`).
+     * @param realSec the real time the animation's step covers.
+     * @param stepSec the simulated time of the animation's step.
+     * @param warmUp whether the step is part of the pre-roll.
+     */
+    public tick(realSec: number, stepSec: number, warmUp: boolean) {
+        if (warmUp) {
+            if (!this.hasWarmUpBudget) return
+            this._warmUpElapsed += stepSec
+            this._warmUpTicks += 1
+        }
+        if (this._ownRate) {
+            this._heldSec += stepSec
+            if (this._gate.advance(realSec) === 0) return
+            stepSec = this._heldSec
+            this._heldSec = 0
+        }
+        this._step(stepSec, warmUp)
+    }
+
+    /**
+     * One step of this emitter: linked local parameters and the emitter's
+     * Linked `rate` / `duration`, emission, and the particle loop.
+     *
+     * @param warmUp whether the step is part of the pre-roll. It changes one
      * thing: the terminal `onFinished` edge is not spent there — see below.
      */
-    public update(deltaMS: number, warmUp: boolean = false) {
-        const frameElapsedSec = this._gate.advance(deltaMS)
-        if (frameElapsedSec === 0) return
-
+    protected _step(frameElapsedSec: number, warmUp: boolean) {
         // Linked local parameters refresh before anything else in this tick
         // reads their values, in topological order. Fixed, Range and Random
         // list values were already sampled at their scope's transition moment.
@@ -1188,44 +1348,77 @@ export class Emitter {
                 listState: this._listState,
                 elapsedSec: 0,
             })
-            updateOptions.rng = this._rng
             updateOptions.elapsedSec = frameElapsedSec
             for (let i = 0; i < updaters.length; i++) updaters[i](updateOptions)
         }
 
-        // While the start delay counts down there is no spawning, no physics and
-        // no visual sync.
-        if (!this._scheduler.update(frameElapsedSec)) return
+        // The births and the particle loop run host listeners, and one that
+        // throws leaves the step there. On the way out the list is packed; the
+        // animation syncs the groups all the same, so none is left drawn dead,
+        // and the error still leaves this method.
+        const nested = this._stepping
+        try {
+            // Where the ages of the births of this step count back from (`_traceOrigin`). A step asked from
+            // a listener inside this one (an `update()` there) puts the outer one's back when it is done.
+            if (nested) this._outerStepEndTime = this.stepEndTime
+            this._stepping = true
+            this.stepEndTime = this.playback.elapsedTotal
 
-        // Written once per tick: every particle below gets the same context. A
-        // host callback can re-enter this method (a `start()` that warms up),
-        // so the value found on entry is put back after the loop.
-        const particleContext = this._particleContext
-        const outerElapsedSec = particleContext.elapsedSec
-        particleContext.elapsedSec = frameElapsedSec
+            // Retirements outside a step may have left slots empty.
+            this._compact()
+            if (this._aliveCount > 0) this._needsSync = true
 
-        for (let i = this._liveParticles.length - 1; i >= 0; i--) {
-            const particleItem = this._liveParticles[i]
+            // Written once per tick: every particle below gets the same context, and
+            // a particle born in the step gets its age for its own first advance. A
+            // host callback can re-enter this method (a `start()` that warms up),
+            // so the value found on entry is put back after the births.
+            const particleContext = this._particleContext
+            const outerElapsedSec = particleContext.elapsedSec
+            particleContext.elapsedSec = frameElapsedSec
 
-            // Region crossings are resolved before the kill check so a particle
-            // culled by its region still reports the crossing that killed it —
-            // with `inside`, onRegionEnter and onDeath fire the same frame,
-            // in that order. Particles with no kill region skip this entirely.
-            const touching = particleItem.killShape !== null ? this._updateRegionCrossing(particleItem) : false
-
-            if (particleItem.currentLife >= particleItem.lifetime || this.isKilledByRegion(particleItem, touching)) {
-                this._killParticle(i)
-                continue
+            // The live particles first, by the whole step, also inside the start
+            // delay: a particle that has lived its lifetime, or that its region
+            // kills, is retired in the step it happens and never drawn so.
+            //
+            // Backwards, as always: a death empties the slot of the particle in
+            // hand, so the slots still ahead keep their particles where they were.
+            // For the listeners the public API can reach, the empty slots sit at
+            // the current index or above it, so a packing asked in the middle (a
+            // listener reading `particles`) only moves particles already visited.
+            const slots = this._liveParticles
+            for (let i = slots.length - 1; i >= 0; i--) {
+                const particleItem = slots[i]
+                // Only a listener that emptied the list in the middle of the loop leaves a slot like this.
+                if (!particleItem) continue
+                particleItem.updatePhysics(particleContext)
+                // A host callback of the update may have retired it already.
+                if (slots[i] !== particleItem) continue
+                // The checks of `_retireIfDone`, the lifetime one written out: this is the hot path.
+                if (particleItem.killShape !== null) this._retireIfDone(i, particleItem)
+                else if (particleItem.currentLife >= particleItem.lifetime) this._killParticle(i)
             }
-            particleItem.updatePhysics(particleContext)
+
+            // Then the births of the step, each at its instant: the deaths above
+            // have already made room for them. Each one advances by its age alone
+            // and passes its own checks (`_spawnParticle`).
+            this._scheduler.advance(frameElapsedSec)
+            particleContext.elapsedSec = outerElapsedSec
+            this._endStepTime(nested)
+        } catch (error) {
+            this._endStepTime(nested)
+            try {
+                this._settleBrokenStep()
+            } catch {
+                // The step's own error is the one to report.
+            }
+            throw error
         }
-        particleContext.elapsedSec = outerElapsedSec
 
-        // Visual sync — each layer flushes its own particles to the backend.
-        for (const layer of this._layers) layer.syncFrame()
+        this._compact()
 
-        // After the sync, so a listener reading the emitter sees the finished
-        // frame rather than one mid-flush.
+        // At the end of the step, so a listener reading the emitter sees the
+        // finished step. The render groups are synced after it, at the end of
+        // the animation's step.
         //
         // Warm-up is excluded, unlike `onEmitStart` / `onEmitStop`, and the
         // difference is that this edge is TERMINAL: it is delivered once, and a
@@ -1240,58 +1433,63 @@ export class Emitter {
 
         const finished = this.isFinished
         if (finished && !this._wasFinished) {
+            // The animation syncs the groups after its step; a listener of the end sees them up to date.
+            this.syncLayers()
             this.emitEmitterEvents(this._compiledParameters.events.onFinished, 'onFinished')
         }
         this._wasFinished = finished
     }
 
+    /** The births of a step are over: a step it was nested in gets its `stepEndTime` back. */
+    protected _endStepTime(nested: boolean) {
+        this._stepping = nested
+        if (nested) this.stepEndTime = this._outerStepEndTime
+    }
+
     /**
-     * One warm-up slice: simulates only while this emitter still has
-     * `simulateTime` budget left, so emitters with different warm-up lengths can
-     * be stepped together by the playback.
-     * @returns whether the emitter simulated this slice.
+     * At the end of the warm-up, an emitter with a rate of its own steps once
+     * more by the time its gate still holds, and empties the gate, so the
+     * warm-up covers its whole time and the first frame does not inherit the
+     * rest. Does nothing for an emitter that has no gate of its own.
+     *
+     * @internal For its playback (`PlaybackInstance`).
      */
-    public warmUpStep(deltaMS: number): boolean {
-        if (!this.hasWarmUpBudget) return false
-        this._warmUpElapsed += deltaMS / 1000
-        this._warmUpTicks += 1
-        this.update(deltaMS, true)
-        return true
+    public releaseHeldWarmUp() {
+        if (!this._ownRate) return
+        const held = this._heldSec
+        this._heldSec = 0
+        this._gate.reset()
+        if (held > 0) this._step(held, true)
     }
 
     /** Top up to `ensureAliveCount` right after warm-up. */
     public fillEnsureAliveCount() {
         const expectedMinParticles = Math.min(this._pool.maxPoolSize, this._ensureAliveCount)
-        if (this._ensureAliveCount > 0 && this._liveParticles.length < expectedMinParticles) {
-            const toSpawn = expectedMinParticles - this._liveParticles.length
-            for (let i = 0; i < toSpawn; i++) this._spawnParticle()
+        if (this._ensureAliveCount > 0 && this._aliveCount < expectedMinParticles) {
+            const toSpawn = expectedMinParticles - this._aliveCount
+            // Births only run while there are free slots, so nothing is evicted
+            // here. Born at the end of the warm-up, with an age of 0: they do not
+            // advance, but one with no lifetime, or inside a region that kills,
+            // is retired at once and leaves its slot empty. The births mark the
+            // groups as behind (`_addParticle`).
+            for (let i = 0; i < toSpawn; i++) this._spawnParticle(false)
+            this._compact()
         }
     }
 
     /**
-     * Re-derive this emitter's seed from the playback's current one. Called when
-     * a pooled playback is replayed: without it every reuse would replay the
-     * same stream, which is exactly what the per-playback seed exists to avoid.
-     *
-     * An emitter with its own `'fixed'` or `'auto'` mode is untouched — it
-     * declared that it does not inherit.
-     */
-    public reseedFromAnimation() {
-        if (this._randomness?.seedMode === 'fixed' || this._randomness?.seedMode === 'auto') return
-        this._initialRngSeed = this.playback.deriveEmitterSeed(this._derivationKey)
-        this._rng = this._initialRngSeed !== undefined ? new SeededRNG(this._initialRngSeed) : new SeededRNG()
-        this._particleContext.rng = this._rng
-    }
-
-    /**
-     * Empty the session: frame gate, scheduler, list memory and particles. It
-     * draws nothing and leaves the RNG alone: `begin` rewinds it when the next
-     * session starts.
+     * Empty the session: frame gate, scheduler, list memory, particles and the
+     * count of births. It draws nothing and leaves the generator alone: `begin`
+     * reseeds it when the next session starts.
      */
     public reset() {
         this._gate.reset()
+        this._heldSec = 0
+        this.stepEndTime = 0
+        this._stepping = false
         this._scheduler.reset()
         this._wasFinished = false
+        this._births = 0
 
         // A reset is a replay: the lists have to start where they started the
         // first time, or a fixed seed reproduces everything except which item
@@ -1307,9 +1505,17 @@ export class Emitter {
         this._localParameters.resetState()
 
         try {
-            this._liveParticles.forEach((particle) => this._pool.return(particle))
+            this._liveParticles.forEach((particle) => {
+                if (particle !== null) this._pool.return(particle)
+            })
         } finally {
             this._liveParticles.length = 0
+            this._aliveCount = 0
+            this._firstLive = 0
+            // `removeAll` takes every particle off the groups, the retired ones too.
+            this._needsSync = false
+            // An empty list keeps its ages in order until the host can write one.
+            this._oldestIsFirst = !this._hostMayWriteAge
             this._layers.forEach((layer) => layer.removeAll())
         }
     }
@@ -1344,30 +1550,196 @@ export class Emitter {
         this._localParameters.updateLinked(this)
     }
 
-    protected _spawnParticle() {
+    /**
+     * One birth. Every attempt takes the next number of the session, the
+     * dropped ones too, and the seed of particle n is `streamSeed` of the
+     * session's base and n: what it draws does not depend on what the births
+     * before it drew, nor on how many of them a full pool dropped. With the
+     * pool full, the limit strategy makes room first (or drops the birth), with
+     * a rank taken from that seed; then the generator of the births is reseeded
+     * with it, and the particle draws everything from it: its layer first, then
+     * its own seed and its birth values, and last whatever the game's hooks ask
+     * of it. The depth of its insertion (`'random'` spawn strategy) is taken from
+     * the seed itself, so it moves none of those draws.
+     *
+     * Born, it advances by its age alone (never 0 from the scheduler; the top-up
+     * to `ensureAliveCount`, born with 0, does not advance) and
+     * passes the same checks as a live particle: one that has already lived
+     * its lifetime, or that its region kills, is retired before it is ever
+     * drawn, with its events in their order (birth, region, death).
+     *
+     * @param scheduled whether the scheduler hands the birth, with its age in
+     * `birthAge`; any other birth is born with an age of 0. The age is read
+     * there rather than passed: a decimal number handed to a call is boxed.
+     */
+    protected _spawnParticle(scheduled: boolean) {
+        const ageSec = scheduled ? this._scheduler.birthAge : 0
+        const seed = streamSeed(this._birthBase, this._births++)
+        const pool = this._pool
+        if (pool.totalUsed >= pool.maxPoolSize) {
+            const evictIndex = this._slotToEvict(seed)
+            if (evictIndex === -1) return
+            this._killParticle(evictIndex)
+            // A listener of the death may have run a birth of its own, which took the room.
+            if (pool.totalUsed >= pool.maxPoolSize) return
+        }
+
+        // After the eviction, whose listeners may have run births that reseed it.
+        const rng = this._birthRng
+        rng.reseed(seed)
         // The layer, not just its compilation: the particle's setters read the
         // list memory that belongs to this layer instance, and it is what the
         // particle routes itself back to when it dies.
-        const layer = this._layers[this._selectLayerIndex(this._rng, this._layerSelectionState)]
+        const layer = this._layers[this._selectLayerIndex(rng, this._layerSelectionState)]
+        // From the seed of the birth, not from the generator: neither the draws of the
+        // game's hooks nor the strategy itself can move the values the particle gets.
+        const insertDraw =
+            this._particleSpawnStrategy === 'random' ? mixSeed32((seed ^ INSERT_DEPTH_SALT) >>> 0) / 0x100000000 : 0
+
+        // Where it starts from: the three levels of the transform and, once a `traceTo` has drawn a path in
+        // the session, each level at its point of the way for the instant of the birth (`_traceOrigin`).
+        const playback = this.playback
+        this.birthX = layer.transformX + this.transformX + playback.transformX
+        this.birthY = layer.transformY + this.transformY + playback.transformY
+        if (playback.tracing) this._traceOrigin(layer, scheduled)
 
         const birthOptions = this._birthOptions ?? (this._birthOptions = { layer, emitter: this })
         birthOptions.layer = layer
-        let particle = this._pool.get(birthOptions)
+        const particle = pool.get(birthOptions)
+        if (particle === undefined) return
+        this._addParticle(particle, layer, insertDraw)
 
-        if (particle === undefined) {
-            // Pool exhausted — the limit strategy decides whether an existing
-            // particle makes room for this one, or the spawn is dropped.
-            const evictIndex = particleIndexToEvict(this._particleLimitStrategy, this._liveParticles, this._nextRandom)
-            if (evictIndex !== null) {
-                this._killParticle(evictIndex)
-                // A listener of the kill may have run a birth of its own, which left its layer here.
-                birthOptions.layer = layer
-                particle = this._pool.get(birthOptions)
-            }
+        // A listener of the birth may have retired it, or packed the list.
+        let slot = this._slotOf(particle)
+        if (slot === -1) return
+        if (ageSec > 0) {
+            // Of the same shape as the context the live particles get: `updatePhysics` sees one kind of object.
+            const advance = (this._firstAdvance ??= createParticleProgramContext(this))
+            advance.elapsedSec = ageSec
+            particle.updatePhysics(advance)
+            slot = this._slotOf(particle)
+            if (slot === -1) return
         }
+        this._retireIfDone(slot, particle)
+    }
 
-        if (particle !== undefined) {
-            this._addParticle(particle, layer)
+    /**
+     * Move the origin of the birth in hand along the paths `traceTo` drew:
+     * each level of the transform goes from where it is now to where its path
+     * was at the instant of the birth, the end of the playback's step less the
+     * age. That is the end of this emitter's step too, also when it steps by
+     * several frames at once with a rate of its own. Between two points of a
+     * path the origin moves in a straight line; before the oldest point kept it
+     * is at that point, after the newest at the newest. A level whose calls
+     * are still waiting to be timed (they came in during this step) has not
+     * left the point it was at.
+     *
+     * The births of a step come in order of instant and nearly all of them
+     * fall in the last few points, so each search walks back from the newest.
+     * One method that reads the age itself, with the three levels in one loop
+     * and no call inside: a decimal number handed to a call, or alive across
+     * one, is boxed.
+     */
+    protected _traceOrigin(layer: ParticleLayer, scheduled: boolean) {
+        const playback = this.playback
+        const time = this.stepEndTime - (scheduled ? this._scheduler.birthAge : 0)
+        for (let level = 0; level < 3; level++) {
+            const holder = level === 0 ? layer : level === 1 ? this : playback
+            const path = holder.transformPath
+            if (path === null) continue
+            let x: number
+            let y: number
+            const count = path.count
+            if (count === 0) {
+                if (path.pending === 0) continue
+                x = path.fromX
+                y = path.fromY
+            } else {
+                const ts = path.ts
+                const xs = path.xs
+                const ys = path.ys
+                const newest = (path.head + count - 1) & PATH_MASK
+                // The newest point at or before the instant, or the oldest one when they are all after it.
+                let slot = newest
+                for (let older = count - 1; older > 0 && ts[slot] > time; older--) slot = (slot - 1) & PATH_MASK
+                if (slot === newest || ts[slot] > time) {
+                    x = xs[slot]
+                    y = ys[slot]
+                } else {
+                    const next = (slot + 1) & PATH_MASK
+                    const u = (time - ts[slot]) / (ts[next] - ts[slot])
+                    x = xs[slot] + (xs[next] - xs[slot]) * u
+                    y = ys[slot] + (ys[next] - ys[slot]) * u
+                }
+            }
+            this.birthX += x - holder.transformX
+            this.birthY += y - holder.transformY
+        }
+    }
+
+    /**
+     * The simulated time at which its step in course, or its last one, ends:
+     * what the age of a birth counts back from. Written as each step begins,
+     * so an `update()` asked from a listener inside it does not move it.
+     *
+     * @internal For the paths of `traceTo`.
+     */
+    public stepEndTime: number = 0
+    /** Whether a step of this emitter is placing its births, and the end of it while a nested one runs. */
+    protected _stepping: boolean = false
+    protected _outerStepEndTime: number = 0
+
+    /**
+     * The oldest instant a birth of this emitter may still ask the paths of
+     * `traceTo` for: the end of its last step. Written by `prunePaths`.
+     *
+     * @internal For the paths of `traceTo`.
+     */
+    public pathHorizon: number = 0
+
+    /**
+     * At the start of a step of its playback, drop the points of the paths it
+     * reads that it can no longer ask for: its next step only places births
+     * after the end of its last one, however many frames a rate of its own
+     * holds. Its playback's path waits for every emitter
+     * (`PlaybackInstance._advancePaths`).
+     *
+     * @internal For its playback, while a `traceTo` has drawn a path.
+     */
+    public prunePaths() {
+        this.pathHorizon = this.stepEndTime
+        this.transformPath?.prune(this)
+        for (let i = 0; i < this._layers.length; i++) this._layers[i].transformPath?.prune(this)
+    }
+
+    /**
+     * Empty the paths of `traceTo` of this emitter and of its layers.
+     *
+     * @internal For its playback, when a session is emptied.
+     */
+    public clearPaths() {
+        this.transformPath?.clear()
+        for (const layer of this._layers) layer.transformPath?.clear()
+    }
+
+    /** The slot of a particle just born: the last one, unless a listener moved it; -1 once it is gone. */
+    protected _slotOf(particle: ParticleItem): number {
+        const slots = this._liveParticles
+        const last = slots.length - 1
+        return slots[last] === particle ? last : slots.indexOf(particle)
+    }
+
+    /**
+     * Retire the particle in `slot` if it has lived its lifetime or its region
+     * kills it. Region crossings are resolved before the kill check so a
+     * particle culled by its region still reports the crossing that killed it —
+     * with `inside`, onRegionEnter and onDeath fire the same step, in that
+     * order. Particles with no kill region skip this entirely.
+     */
+    protected _retireIfDone(slot: number, particle: ParticleItem) {
+        const touching = particle.killShape !== null ? this._updateRegionCrossing(particle) : false
+        if (particle.currentLife >= particle.lifetime || this.isKilledByRegion(particle, touching)) {
+            this._killParticle(slot)
         }
     }
 
@@ -1375,15 +1747,19 @@ export class Emitter {
      * @param layer the one the particle was born into — handed in rather than
      * read back off the particle, which types it as nullable for the stretch it
      * spends in the pool.
+     * @param insertDraw a number in [0, 1) taken from the birth's seed, read by the `'random'` strategy.
      */
-    protected _addParticle(particle: ParticleItem, layer: ParticleLayer) {
+    protected _addParticle(particle: ParticleItem, layer: ParticleLayer, insertDraw: number) {
         // `_liveParticles` drives physics only; its order does not affect the
         // z-order (that lives in the per-layer render groups), so append.
         this._liveParticles.push(particle)
+        this._aliveCount += 1
+        this._needsSync = true
 
         // Insertion index is relative to the particle's own layer group — the
-        // spawn strategy decides where inside that layer's container it draws.
-        layer.addParticle(particle, spawnInsertIndex(this._particleSpawnStrategy, layer.size, this._nextRandom))
+        // spawn strategy decides where inside that layer's container it draws,
+        // from a number taken from the particle's seed when it is `'random'`.
+        layer.addParticle(particle, spawnInsertIndex(this._particleSpawnStrategy, layer.size, insertDraw))
 
         // Emitted last: the listener sees a particle already live and counted.
         if (particle.events.onSpawn.length > 0) {
@@ -1391,33 +1767,140 @@ export class Emitter {
         }
     }
 
+    /**
+     * The slot of the live particle a full pool evicts for a birth, or -1 when
+     * the strategy drops the birth instead (`preventNew`) or nothing is alive.
+     * @param birthSeed the seed of that birth: `killRandom` takes its rank from it.
+     */
+    protected _slotToEvict(birthSeed: number): number {
+        if (this._aliveCount === 0) return -1
+        const strategy = this._particleLimitStrategy
+        if (strategy === 'killOldest') {
+            const first = this._firstLiveSlot()
+            return this._oldestIsFirst ? first : oldestParticleIndex(this._liveParticles, first)
+        }
+        if (strategy === 'killRandom') {
+            // A rank among the live particles, as it always was: before the first
+            // empty slot it is the slot itself, past it the list is packed first.
+            const rank = randomEvictionRank(this._aliveCount, birthSeed)
+            if (this._liveParticles.length > this._aliveCount && rank >= this._firstHole) this._compact()
+            return rank
+        }
+        return -1
+    }
+
+    /** The first slot of `_liveParticles` that holds a particle; its length when none does. */
+    protected _firstLiveSlot(): number {
+        const slots = this._liveParticles
+        let slot = this._firstLive
+        while (slot < slots.length && slots[slot] === null) slot++
+        return (this._firstLive = slot)
+    }
+
     protected _killParticle(index: number) {
         if (index < 0 || index >= this._liveParticles.length) return
         const particle = this._liveParticles[index]
+        if (particle === null) return
 
         // Emitted before `_pool.return()` below, which resets the item and clears
         // its ids — after that the payload would carry a blank particle.
         //
         // With listeners the particle is retired even if one of them throws: left
         // live and expired, it would be killed again, and announced again, every
-        // frame. The error still leaves this method. The retire code is repeated
-        // on purpose so the branch without listeners stays free of a `try`.
+        // frame. The error still leaves this method. Only this branch has a `try`.
         if (particle.events.onDeath.length > 0) {
             try {
                 this.emitParticleEvents(particle.events.onDeath, 'onDeath', particle)
             } finally {
-                this._liveParticles.splice(index, 1)
-                particle['layer']?.removeParticle(particle)
-                this._pool.return(particle)
+                // A listener that read `particles` packed the list: the particle may have moved.
+                const slot = this._liveParticles[index] === particle ? index : this._liveParticles.indexOf(particle)
+                // Not found: something the listener did already took it off the list.
+                if (slot !== -1) this._retireParticle(slot, particle)
             }
             return
         }
 
-        this._liveParticles.splice(index, 1)
+        this._retireParticle(index, particle)
+    }
+
+    /**
+     * Take `particle` out of the live list (its slot is left empty), off its
+     * render group and back to the pool, in that order.
+     */
+    protected _retireParticle(slot: number, particle: ParticleItem) {
+        const noHoleYet = this._liveParticles.length === this._aliveCount
+        this._liveParticles[slot] = null
+        this._aliveCount -= 1
+        if (noHoleYet || slot < this._firstHole) this._firstHole = slot
+        this._needsSync = true
         // Removed before `return()` resets the item and drops its layer.
         particle['layer']?.removeParticle(particle)
 
         this._pool.return(particle)
+    }
+
+    /**
+     * Pack the empty slots out of `_liveParticles` in one pass, keeping the
+     * order of the particles. Moves only the slots from the first empty one on,
+     * and allocates nothing.
+     */
+    protected _compact() {
+        if (this._liveParticles.length === this._aliveCount) return
+        const slots = this._liveParticles
+        let write = this._firstHole
+        for (let read = write + 1; read < slots.length; read++) {
+            const particle = slots[read]
+            if (particle !== null) slots[write++] = particle
+        }
+        slots.length = write
+        this._firstLive = 0
+    }
+
+    /** `_liveParticles` packed, with no empty slot: what a reader outside the step walks. */
+    protected _packedParticles(): ParticleItem[] {
+        this._compact()
+        return this._liveParticles as ParticleItem[]
+    }
+
+    /**
+     * Sync every layer's render group with its particles, if a step or a
+     * retirement left them behind; otherwise it does nothing. Called by the
+     * animation once at the end of each of its steps, and once at the end of
+     * the warm-up.
+     *
+     * @internal For its playback (`PlaybackInstance`).
+     */
+    public syncLayers() {
+        if (!this._needsSync) return
+        this._needsSync = false
+        const layers = this._layers
+        // Every layer is synced even if one throws; the first error is rethrown at the end.
+        let failed = false
+        let firstError: unknown
+        for (let i = 0; i < layers.length; i++) {
+            try {
+                layers[i].syncFrame()
+            } catch (error) {
+                if (!failed) {
+                    failed = true
+                    firstError = error
+                }
+            }
+        }
+        if (failed) throw firstError
+    }
+
+    /**
+     * What a step a listener broke off leaves behind: a packed list (the
+     * animation syncs the groups after it). The particles the loop had
+     * not reached were not stepped, so the ages may no longer run in birth
+     * order: `killOldest` scans them until the next `reset()`.
+     */
+    protected _settleBrokenStep() {
+        // The births before the break may have put particles in the groups already.
+        this._needsSync = true
+        this._oldestIsFirst = false
+        this._compact()
     }
 
     /**

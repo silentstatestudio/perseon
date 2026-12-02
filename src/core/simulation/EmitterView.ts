@@ -74,7 +74,7 @@ export class EmitterView {
     public get spawnCount(): number {
         return this._emitter.spawnCount
     }
-    /** Set the number of particles of a burst. Read at the next cycle. A value that is not a finite number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set the number of particles of a burst. Read at the next cycle. A value that is not a whole number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set spawnCount(value: number) {
         if (this._playback.checkAlive('emitter.spawnCount')) this._emitter.spawnCount = value
     }
@@ -110,7 +110,7 @@ export class EmitterView {
     public get repeat(): number {
         return this._emitter.repeat
     }
-    /** Set how many times the emission cycle repeats after the first; the highest value allowed means forever. Read when the next session starts. A value that is not a finite number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set how many times the emission cycle repeats after the first; the highest value allowed means forever. Read when the next session starts. A value that is not a whole number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set repeat(value: number) {
         if (this._playback.checkAlive('emitter.repeat')) this._emitter.repeat = value
     }
@@ -137,7 +137,7 @@ export class EmitterView {
     public get ensureAliveCount(): number {
         return this._emitter.ensureAliveCount
     }
-    /** Set the minimum number of live particles the emitter spawns up to once the warm-up ends. Read when the next session starts. A value that is not a finite number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set the minimum number of live particles the emitter spawns up to once the warm-up ends. Read when the next session starts. A value that is not a whole number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set ensureAliveCount(value: number) {
         if (this._playback.checkAlive('emitter.ensureAliveCount')) this._emitter.ensureAliveCount = value
     }
@@ -146,7 +146,7 @@ export class EmitterView {
     public get maxPoolSize(): number {
         return this._emitter.maxPoolSize
     }
-    /** Set the maximum number of live particles of the emitter; read at the next birth. A value that is not a finite number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set the maximum number of live particles of the emitter; read at the next birth. A value that is not a whole number throws a `PerseonConfigError`; one out of its domain is clipped, with a warning. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set maxPoolSize(value: number) {
         if (this._playback.checkAlive('emitter.maxPoolSize')) this._emitter.maxPoolSize = value
     }
@@ -182,7 +182,7 @@ export class EmitterView {
     public get effectiveWarmUpMaxTicks(): number {
         return this._emitter.effectiveWarmUpMaxTicks
     }
-    /** Set this emitter's warm-up tick budget, capped by the animation's. `undefined` inherits the animation's; any other value that is not a positive number is not applied and is reported by the diagnostics policy. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set this emitter's warm-up tick budget, capped by the animation's. `undefined` inherits the animation's; any other value that is not a positive whole number (or `Infinity`) is not applied and is reported by the diagnostics policy. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set warmUpMaxTicks(value: number | undefined) {
         if (this._playback.checkAlive('emitter.warmUpMaxTicks')) this._emitter.warmUpMaxTicks = value
     }
@@ -196,7 +196,7 @@ export class EmitterView {
     public get effectiveMaxUpdateRate(): number {
         return this._emitter.effectiveMaxUpdateRate
     }
-    /** Set this emitter's simulation rate in steps per second, capped by the animation's. `undefined` inherits the animation's; any other value that is not a positive number is not applied and is reported by the diagnostics policy. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set this emitter's simulation rate in steps per second, capped by the animation's. `undefined` inherits the animation's; any other value that is not a positive whole number (or `Infinity`) is not applied and is reported by the diagnostics policy. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set maxUpdateRate(value: number | undefined) {
         if (this._playback.checkAlive('emitter.maxUpdateRate')) this._emitter.maxUpdateRate = value
     }

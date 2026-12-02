@@ -40,6 +40,81 @@ const published = new WeakSet<object>()
 const unloading = new Map<string, Promise<void>>()
 
 /**
+ * The map behind `Assets.cache`, when it is one. Pixi files a sheet and all its
+ * frames as one group, so the public methods can only add or remove a whole
+ * sheet, and they warn whenever a key changes hands. Moving a single frame id
+ * from one atlas to another, which is a supported flow, needs the map itself.
+ * Without it, the public methods are used and Pixi's warning is let through.
+ */
+const assetsCacheMap = (): Map<string, object> | undefined => {
+    const map: unknown = (Assets.cache as unknown as { _cache?: unknown })._cache
+    return map instanceof Map ? (map as Map<string, object>) : undefined
+}
+
+/** The parts of a `Spritesheet` that make its frames in batches: private in Pixi's types. */
+interface BatchedParse {
+    _frameKeys?: unknown
+    _nextBatch?: unknown
+    _processFrames?: unknown
+    _processAnimations?: unknown
+    _parseComplete?: unknown
+}
+
+/** Whether `sheet` makes its frames in batches the way `parseInOneTurn` expects. */
+const parsesInBatches = (sheet: BatchedParse): boolean =>
+    Array.isArray(sheet._frameKeys) &&
+    typeof sheet._nextBatch === 'function' &&
+    typeof sheet._processFrames === 'function' &&
+    typeof sheet._processAnimations === 'function' &&
+    typeof sheet._parseComplete === 'function'
+
+/**
+ * `sheet.parse()`, making every frame before it returns. Above
+ * `Spritesheet.BATCH_SIZE` frames, Pixi parses in batches over several timer
+ * ticks, and an invalid frame in a later batch throws from a timer, leaving the
+ * parse, and the atlas's load, pending for ever. So this sheet, which the atlas
+ * built for this load and nobody else holds, makes all its batches at once when
+ * Pixi asks it for the first one: a large sheet blocks the thread once instead
+ * of a few times, and an invalid frame rejects the parse. The sheet gets that
+ * behaviour only for the call: once `parse` returns it is the sheet Pixi made,
+ * and Pixi's own `Spritesheet` and its static `BATCH_SIZE` are never written.
+ *
+ * When `BATCH_SIZE` is not a whole number of at least 1, or the sheet does not
+ * make its frames the way PixiJS 8 does (a later release could rename those
+ * private methods), the sheet is parsed as Pixi parses it, in its own batches,
+ * with what that implies for a large sheet.
+ */
+const parseInOneTurn = (sheet: Spritesheet): Promise<unknown> => {
+    const batched = sheet as unknown as BatchedParse
+    const batchSize = Spritesheet.BATCH_SIZE
+    if (!Number.isInteger(batchSize) || batchSize < 1 || !parsesInBatches(batched)) return sheet.parse()
+
+    const { _frameKeys: frameKeys } = batched as { _frameKeys: unknown[] }
+    const internals = batched as unknown as {
+        _processFrames(initialFrameIndex: number): void
+        _processAnimations(): void
+        _parseComplete(): void
+    }
+    batched._nextBatch = () => {
+        for (let start = 0; start < frameKeys.length; start += batchSize) internals._processFrames(start)
+        internals._processAnimations()
+        internals._parseComplete()
+    }
+    try {
+        // Pixi calls `_nextBatch` while `parse` runs, so the whole parse is over when it returns.
+        return sheet.parse()
+    } finally {
+        delete batched._nextBatch
+    }
+}
+
+/** Report a release that failed while it was only the cleanup of a `load`, which settles as it would have without it. */
+const reportFailedRelease = (error: unknown) =>
+    console.warn(
+        `Perseon - The atlas could not unload an image it no longer uses (${error instanceof Error ? error.message : String(error)}). The load is not affected by this; the image may still be in Assets.cache.`,
+    )
+
+/**
  * Host-side loader for the atlas a scene's texture ids point at.
  *
  * A serialized scene carries texture **ids**, not images: every
@@ -163,7 +238,7 @@ export class PixiV8ParticleAtlas {
             texture = image
         }
 
-        let spritesheet: Spritesheet
+        let spritesheet: Spritesheet | undefined
         try {
             if (!isRecord(data) || !isRecord(data.frames) || !isRecord(data.meta)) {
                 throw new Error('The atlas data needs "frames" and "meta", as the .json an atlas export writes has.')
@@ -171,12 +246,14 @@ export class PixiV8ParticleAtlas {
             this._assertCacheKeyFree()
             this._assertFrameIdsFree(data)
             spritesheet = new Spritesheet(texture, data)
-            await spritesheet.parse()
+            await parseInOneTurn(spritesheet)
         } catch (error) {
             // Unreadable data, or an atlas whose key or ids clash with the host's,
-            // publishes nothing, so this call's hold on the image is the only thing it would
-            // leave behind.
-            await this._releaseUrl(loadedImageUrl)
+            // publishes nothing, so what this call built and its hold on the
+            // image are all it would leave behind. The error the caller gets is
+            // this one, whatever the release does.
+            spritesheet?.destroy(false)
+            await this._releaseUrl(loadedImageUrl).catch(reportFailedRelease)
             throw error
         }
 
@@ -184,14 +261,20 @@ export class PixiV8ParticleAtlas {
         // publishing it over the newer atlas.
         if (token !== this._loadToken) {
             spritesheet.destroy(false)
-            await this._releaseUrl(loadedImageUrl)
+            await this._releaseUrl(loadedImageUrl).catch(reportFailedRelease)
             return spritesheet
         }
 
-        // Removed before set: Pixi's cache warns when a key is overwritten.
+        // Removed before set: Pixi's cache warns when a key is overwritten. That
+        // goes for the ids another atlas published too, which this one takes over.
         this._unpublish(previousSheet)
+        const map = assetsCacheMap()
+        for (const [id, frame] of Object.entries(spritesheet.textures)) {
+            const cached = map?.get(id)
+            if (cached !== undefined && published.has(cached)) map?.delete(id)
+            published.add(frame)
+        }
         Assets.cache.set(this._cacheKey, spritesheet)
-        for (const frame of Object.values(spritesheet.textures)) published.add(frame)
 
         this._spritesheet = spritesheet
         this._loadedImageUrl = loadedImageUrl
@@ -199,14 +282,21 @@ export class PixiV8ParticleAtlas {
         // Now that the new atlas is published, release the old one. Reloading
         // the same URL is the ordinary case rather than the exotic one, and the
         // count is what keeps that release from unloading the image this call
-        // just published.
+        // just published. The new atlas is live by then, so a failure here is
+        // reported rather than turned into a failed load.
         previousSheet?.destroy(false)
-        await this._releaseUrl(previousImageUrl)
+        await this._releaseUrl(previousImageUrl).catch(reportFailedRelease)
 
         return spritesheet
     }
 
-    /** Unpublish the frames and release whatever this instance owns. */
+    /**
+     * Unpublish the frames and release whatever this instance owns.
+     *
+     * @throws When `Assets.unload` fails for the image this atlas loaded. The
+     * frames are unpublished by then. If the failed unload left the image in
+     * `Assets.cache`, it counts as the host's from then on, so no atlas unloads it.
+     */
     public async destroy(): Promise<void> {
         // Also cancels a load still in flight, so it cannot publish after this.
         this._loadToken += 1

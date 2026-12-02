@@ -167,3 +167,130 @@ export const FIELD_WRITERS: Readonly<Record<string, FieldWriter>> = WRITERS
 export function fieldWriter(field: ParticleNumericField): FieldWriter {
     return WRITERS[field]
 }
+
+/**
+ * Copies a number out of a typed array into one numeric field of a particle: `from[at]`. What a draw at a
+ * birth writes through (`SpawnDraw`): the number goes from the draw to the particle without crossing a call as
+ * an argument or a return value, where the JavaScript engine boxes a fractional one unless it inlines the call,
+ * and a typed array stores it without boxing.
+ */
+export type FieldCopier = (p: ParticleItem, from: Float64Array, at: number) => void
+
+const COPIERS = {
+    x: (p, from, at) => {
+        p.x = from[at]
+    },
+    y: (p, from, at) => {
+        p.y = from[at]
+    },
+    scaleX: (p, from, at) => {
+        p.scaleX = from[at]
+    },
+    scaleY: (p, from, at) => {
+        p.scaleY = from[at]
+    },
+    rotation: (p, from, at) => {
+        p.rotation = from[at]
+    },
+    alpha: (p, from, at) => {
+        p.alpha = from[at]
+    },
+    tint: (p, from, at) => {
+        p.tint = from[at]
+    },
+    anchorX: (p, from, at) => {
+        p.anchorX = from[at]
+    },
+    anchorY: (p, from, at) => {
+        p.anchorY = from[at]
+    },
+    velocityX: (p, from, at) => {
+        p.velocityX = from[at]
+    },
+    velocityY: (p, from, at) => {
+        p.velocityY = from[at]
+    },
+    accelerationX: (p, from, at) => {
+        p.accelerationX = from[at]
+    },
+    accelerationY: (p, from, at) => {
+        p.accelerationY = from[at]
+    },
+    scaleVelocityX: (p, from, at) => {
+        p.scaleVelocityX = from[at]
+    },
+    scaleVelocityY: (p, from, at) => {
+        p.scaleVelocityY = from[at]
+    },
+    scaleAccelerationX: (p, from, at) => {
+        p.scaleAccelerationX = from[at]
+    },
+    scaleAccelerationY: (p, from, at) => {
+        p.scaleAccelerationY = from[at]
+    },
+    rotationVelocity: (p, from, at) => {
+        p.rotationVelocity = from[at]
+    },
+    rotationAcceleration: (p, from, at) => {
+        p.rotationAcceleration = from[at]
+    },
+    alphaVelocity: (p, from, at) => {
+        p.alphaVelocity = from[at]
+    },
+    alphaAcceleration: (p, from, at) => {
+        p.alphaAcceleration = from[at]
+    },
+    maxVelocityX: (p, from, at) => {
+        p.maxVelocityX = from[at]
+    },
+    maxVelocityY: (p, from, at) => {
+        p.maxVelocityY = from[at]
+    },
+    maxScaleVelocityX: (p, from, at) => {
+        p.maxScaleVelocityX = from[at]
+    },
+    maxScaleVelocityY: (p, from, at) => {
+        p.maxScaleVelocityY = from[at]
+    },
+    maxRotationVelocity: (p, from, at) => {
+        p.maxRotationVelocity = from[at]
+    },
+    maxAlphaVelocity: (p, from, at) => {
+        p.maxAlphaVelocity = from[at]
+    },
+    lifetime: (p, from, at) => {
+        p.lifetime = from[at]
+    },
+    currentLife: (p, from, at) => {
+        p.currentLife = from[at]
+    },
+    lifeProgress: (p, from, at) => {
+        p.lifeProgress = from[at]
+    },
+    gravityFactor: (p, from, at) => {
+        p.gravityFactor = from[at]
+    },
+    dampingFactor: (p, from, at) => {
+        p.dampingFactor = from[at]
+    },
+    windFactor: (p, from, at) => {
+        p.windFactor = from[at]
+    },
+    bornX: (p, from, at) => {
+        p['bornX'] = from[at]
+    },
+    bornY: (p, from, at) => {
+        p['bornY'] = from[at]
+    },
+} satisfies Record<ParticleNumericField, FieldCopier>
+
+/**
+ * One copier per numeric field of `ParticleItem`, written by hand for the same reason as `FIELD_WRITERS`.
+ * Indexed by any string, as that table; the compiler goes through `fieldCopier`.
+ */
+export const FIELD_COPIERS: Readonly<Record<string, FieldCopier>> = COPIERS
+
+/** The copier of `field`, picked at compile time. */
+export function fieldCopier(field: ParticleNumericField): FieldCopier {
+    return COPIERS[field]
+}

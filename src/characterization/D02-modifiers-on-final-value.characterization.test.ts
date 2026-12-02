@@ -62,12 +62,16 @@ describe('[D02] modifiers apply to the base and the rest is discarded', () => {
         const rotation = (frame: number) => trace.frames[frame].particles[0].rotation
         // rotation = stack(base + accumulator) = 6 · t + sin(2π · 2 · t), with t = frame / 60 s.
         // formerly: 0.5878, 0 and 0 (the wobble without the spin).
+        // The particle is alive from frame 1 to frame 59: at frame 60 its age reaches its life and it is
+        // gone, so the end of the spin is read at frame 59 (it used to be read at 60):
+        // 6 · 59 / 60 + sin(2π · 2 · 59 / 60) = 5.9 - 0.2079 = 5.6921.
         expect(rotation(12)).toBeCloseTo(1.2 + 0.5878, 4)
         expect(rotation(30)).toBeCloseTo(3, 6)
-        expect(rotation(60)).toBeCloseTo(6, 6)
+        expect(rotation(59)).toBeCloseTo(5.9 + Math.sin(2 * Math.PI * 2 * (59 / 60)), 6)
+        expect(trace.frames[60].particles).toHaveLength(0)
     })
 
-    test('[D02] magnitude 200 upwards times (1 - lifeProgress) with gravity 500 rises to y = -33 and stops', () => {
+    test('[D02] magnitude 200 upwards times (1 - lifeProgress) with gravity 500 rises to y = -34.68 and stops', () => {
         const lifeFade = modifier('multiply', 1, {
             shape: 'sawtooth',
             timeSource: 'lifeProgress',
@@ -93,18 +97,22 @@ describe('[D02] modifiers apply to the base and the rest is discarded', () => {
         // formerly: y = -98.33 at 1 s, vy = -91.67 at half life, never falling (gravity did not accumulate).
         // With stack(base + accumulator), t = frame / 60 s, p = t (life 1 s):
         //   accumulator_k = 500 · k · dt;  v_k = (1 - p_k) · (-200 + accumulator_k);  y_k = y_{k-1} + v_k · dt.
-        // Independent probe: peak y = -33.0, y = -15.02 at frame 59 and vy -> 0 at the end.
-        // Explicit tolerances: ±1 px on positions, |vy| < 6 px/s on the last frame (at 59 it is 4.86).
-        // The last frame is 59: at 60 the life reaches p = 1, where the sawtooth wraps back to its start
-        // (fract(1) = 0, multiplier 1 rather than 1 - p = 0): v_60 = -200 + 500 = 300, y_60 = -15.02 + 300 / 60 = -10.02.
-        const life = lifeOf(trace, 0).slice(0, 59)
+        // The position advances by the mean of the velocities at the start and at the end of the step
+        // (previously by the end velocity, which gave the peak y = -33.0 and y = -15.02 at frame 59).
+        // Recurrence, k = 1..59, dt = 1/60 s, y_0 = 0, with the start velocity of the first step the base
+        // one (-200, without the modifiers) and u_k = v_(k-1) afterwards:
+        //   v_k = (1 - k / 60) · (-200 + 500 · k · dt);  y_k = y_(k-1) + ½ · (u_k + v_k) · dt.
+        // It gives the peak y_24 = -34.676, y_59 = -16.730 and vy_59 = 4.861. The last frame is 59: at 60
+        // the particle has lived its whole life and is no longer there (before, frame 60 was still drawn).
+        const life = lifeOf(trace, 0)
         const ys = life.map((particle) => particle.y)
         const last = life[life.length - 1]
-        expect(life.length).toBeGreaterThanOrEqual(59)
-        expect(Math.abs(Math.min(...ys) - -33)).toBeLessThan(1)
-        expect(Math.abs(ys[58] - -15)).toBeLessThan(1)
-        expect(Math.abs(last.y - -15)).toBeLessThan(1)
-        expect(Math.abs(last.vy)).toBeLessThan(6)
+        expect(life).toHaveLength(59)
+        expect(Math.min(...ys)).toBeCloseTo(-34.676, 3)
+        expect(ys.indexOf(Math.min(...ys))).toBe(23)
+        expect(ys[58]).toBeCloseTo(-16.73, 2)
+        expect(last.y).toBeCloseTo(-16.73, 2)
+        expect(last.vy).toBeCloseTo(4.861, 3)
         // It rises and barely comes down: after the peak the particle never climbs back above it nor goes past y = -10.
         expect(Math.max(...ys.slice(ys.indexOf(Math.min(...ys))))).toBeLessThan(-10)
         // It stops: the vertical velocity dies out towards the end (formerly -91.67 at half life).

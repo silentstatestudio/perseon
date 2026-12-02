@@ -45,6 +45,58 @@
         "LocalDefaultHandle",
         "LocalParameterHandle"
     ],
+    "pixi-v6": [
+        "Perseon",
+        "PerseonConfigError",
+        "parseAnimationOptions",
+        "PerseonAnimation",
+        "PerseonPlayback",
+        "Emitter",
+        "ParticleLayer",
+        "ParticleItem",
+        "ParameterHandle",
+        "LocalDefaultHandle",
+        "LocalParameterHandle"
+    ],
+    "phaser": [
+        "Perseon",
+        "PerseonConfigError",
+        "parseAnimationOptions",
+        "PerseonAnimation",
+        "PerseonPlayback",
+        "Emitter",
+        "ParticleLayer",
+        "ParticleItem",
+        "ParameterHandle",
+        "LocalDefaultHandle",
+        "LocalParameterHandle"
+    ],
+    "webgl": [
+        "Perseon",
+        "PerseonConfigError",
+        "parseAnimationOptions",
+        "PerseonAnimation",
+        "PerseonPlayback",
+        "Emitter",
+        "ParticleLayer",
+        "ParticleItem",
+        "ParameterHandle",
+        "LocalDefaultHandle",
+        "LocalParameterHandle"
+    ],
+    "dom": [
+        "Perseon",
+        "PerseonConfigError",
+        "parseAnimationOptions",
+        "PerseonAnimation",
+        "PerseonPlayback",
+        "Emitter",
+        "ParticleLayer",
+        "ParticleItem",
+        "ParameterHandle",
+        "LocalDefaultHandle",
+        "LocalParameterHandle"
+    ],
     "authoring": [
         "MAX_PARAMETER_VALUE",
         "NAME_MAX_LENGTH",

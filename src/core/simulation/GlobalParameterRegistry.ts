@@ -1,11 +1,18 @@
-import { CUSTOM_PARAMETER_DOMAINS } from '../parameters/parametersDefinitions'
+import {
+    customValueBoundsOf,
+    sanitizeCustomValue,
+    type CustomValueBounds,
+    type CustomValueResult,
+} from '../parameters/customValues'
 import { PerseonConfigError } from '../utils/PerseonConfigError'
 import type { Diagnostics } from '../utils/diagnostics'
 import type { GlobalParameterOption } from '../types'
 
 /**
- * The effective value of each global one animation declares: the game's, clipped to the domain THIS animation
- * declares, or its `value` while the game has not set it.
+ * The effective value of each global one animation declares: the game's, made
+ * one this animation can hold (`sanitizeCustomValue`: a number clipped to the
+ * domain THIS animation declares, rounded first in a `'discrete'` one; a label,
+ * its index in THIS animation's labels), or its `value` while the game has not set it.
  *
  * One per animation, shared by every instance of it, and one per playback a
  * host built (`new PerseonPlayback`). Its slots follow the declaration order of
@@ -21,38 +28,34 @@ export class GlobalParameterTable {
     public readonly ids: readonly string[]
 
     protected readonly _defaults: readonly number[]
-    protected readonly _min: readonly number[]
-    protected readonly _max: readonly number[]
-    /** The labels of a `'label'` global, `null` for the others. */
-    protected readonly _labels: readonly (readonly string[] | null)[]
+    /** What each global holds and its bounds, by slot. */
+    protected readonly _bounds: readonly CustomValueBounds[]
+    /** Where `write` sanitizes: one object for the table, so that a write allocates nothing. */
+    protected readonly _result: CustomValueResult = { value: 0, outcome: 'taken' }
     /** The channel of the animation: what this animation cannot take of the game's value is told there. */
     protected readonly _diagnostics: Diagnostics | undefined
     /**
      * What each slot tells, and under which key, built here so that `write`
-     * builds no string: a clip to the domain, a value of the other type, a
-     * label it does not declare. One key per slot, so each is told once per
-     * animation and global, whatever the value.
+     * builds no string: a clip to the domain, a value of the other type. One
+     * key per slot, so each is told once per animation and global, whatever
+     * the value.
      */
     protected readonly _clipKeys: readonly string[]
     protected readonly _clipMessages: readonly string[]
     protected readonly _typeKeys: readonly string[]
     protected readonly _typeMessages: readonly string[]
     protected readonly _labelKeys: readonly string[]
-    protected readonly _labelMessages: readonly string[]
+    /**
+     * Whether the slot already told a label it does not declare, under
+     * `'warn'`: that message names the label, so it is built once, at the
+     * first report, and not again.
+     */
+    protected readonly _labelTold: boolean[]
 
     constructor(declarations: readonly GlobalParameterOption[], diagnostics?: Diagnostics) {
         this.ids = declarations.map((global) => global.id)
+        this._bounds = declarations.map(customValueBoundsOf)
         this._defaults = declarations.map((global) => global.value)
-        this._labels = declarations.map((global) => (Array.isArray(global.domain) ? global.domain : null))
-        // A label is held by its index, bounded as a `'label'` local's (`localDomainOf`).
-        this._min = declarations.map((global) =>
-            Array.isArray(global.domain) ? CUSTOM_PARAMETER_DOMAINS.labelIndex.min : global.domain.min,
-        )
-        this._max = declarations.map((global) =>
-            Array.isArray(global.domain)
-                ? Math.max(CUSTOM_PARAMETER_DOMAINS.labelIndex.min, global.domain.length - 1)
-                : global.domain.max,
-        )
         this.values = this._defaults.slice()
         this._diagnostics = diagnostics
         this._clipKeys = this.ids.map((id) => `global-clip:${id}`)
@@ -61,50 +64,54 @@ export class GlobalParameterTable {
         )
         this._typeKeys = this.ids.map((id) => `global-type:${id}`)
         this._typeMessages = this.ids.map((id, slot) =>
-            this._labels[slot] === null
-                ? `setGlobalParameter('${id}'): a label, and this animation declares '${id}' as a number: it keeps its value.`
-                : `setGlobalParameter('${id}'): a number, and this animation declares '${id}' as a label: it keeps its value.`,
+            this._bounds[slot].labels === null
+                ? `setGlobalParameter('${id}'): a label, and this animation declares '${id}' as a number: it goes back to the value this animation declares.`
+                : `setGlobalParameter('${id}'): a number, and this animation declares '${id}' as a label, which is set by its name: it goes back to the value this animation declares.`,
         )
         this._labelKeys = this.ids.map((id) => `global-label:${id}`)
-        this._labelMessages = this.ids.map(
-            (id, slot) =>
-                `setGlobalParameter('${id}'): a label that is not one of its labels in this animation (${(this._labels[slot] ?? []).join(', ')}): it keeps its value.`,
-        )
+        this._labelTold = this.ids.map(() => false)
     }
 
     /**
-     * Take the game's `value` at `slot`: a number clipped to the domain this
-     * animation declares; a label, its index here. A value of
-     * the other type (a label for a number global, a number for a `'label'`
-     * one) or a label this animation does not declare leaves the global at
-     * its `value`, as if the game had not set it. Each of the
-     * three is told through its channel once per animation and global.
+     * Take the game's `value` at `slot`, as `sanitizeCustomValue` makes it:
+     * a number clipped to the domain this animation declares (rounded to a
+     * whole number first in a `'discrete'` global); a label, its index here.
+     * A value of the other type (a label for a number global, a number for a
+     * `'label'` one) or a label this animation does not declare leaves the
+     * global at its `value`, as if the game had not set it. A clip, a value of
+     * the other type and an unknown label are each told through its channel
+     * once per animation and global; a rounding is not told.
      * Allocates nothing on the way through, what is told included.
      */
     public write(slot: number, value: number | string) {
-        const labels = this._labels[slot]
-        if (typeof value === 'number' ? labels !== null : labels === null) {
-            this.values[slot] = this._defaults[slot]
-            this._diagnostics?.warnOnce(this._typeKeys[slot], this._typeMessages[slot], this.ids[slot])
+        const result = sanitizeCustomValue(this._bounds[slot], value, this._result)
+        const outcome = result.outcome
+        if (outcome === 'taken' || outcome === 'rounded') {
+            this.values[slot] = result.value
             return
         }
-        if (typeof value === 'number') {
-            const min = this._min[slot]
-            const max = this._max[slot]
-            const clipped = value < min ? min : value > max ? max : value
-            this.values[slot] = clipped
-            if (clipped !== value)
-                this._diagnostics?.warnOnce(this._clipKeys[slot], this._clipMessages[slot], this.ids[slot])
-            return
-        }
-        // A label global, past the check of the type above.
-        const index = (labels as readonly string[]).indexOf(value)
-        if (index >= 0) {
-            this.values[slot] = index
+        if (outcome === 'clipped') {
+            this.values[slot] = result.value
+            this._diagnostics?.warnOnce(this._clipKeys[slot], this._clipMessages[slot], this.ids[slot])
             return
         }
         this.values[slot] = this._defaults[slot]
-        this._diagnostics?.warnOnce(this._labelKeys[slot], this._labelMessages[slot], this.ids[slot])
+        if (outcome === 'unknownLabel') this._tellLabel(slot, value as string)
+        else this._diagnostics?.warnOnce(this._typeKeys[slot], this._typeMessages[slot], this.ids[slot])
+    }
+
+    /** Tell that `label` is not one of the labels of the global at `slot`: once under `'warn'`, every time under `'throw'`. */
+    protected _tellLabel(slot: number, label: string) {
+        const diagnostics = this._diagnostics
+        if (diagnostics === undefined || diagnostics.policy === 'silent') return
+        if (diagnostics.policy === 'warn' && this._labelTold[slot]) return
+        this._labelTold[slot] = true
+        const id = this.ids[slot]
+        diagnostics.warnOnce(
+            this._labelKeys[slot],
+            `setGlobalParameter('${id}'): '${label}' is not one of its labels in this animation (${(this._bounds[slot].labels ?? []).join(', ')}): it goes back to the value this animation declares.`,
+            id,
+        )
     }
 }
 

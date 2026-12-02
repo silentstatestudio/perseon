@@ -44,16 +44,13 @@ describe('particle program context', () => {
         emitter.playback.update(100)
 
         expect(restarted).toBe(true)
-        // The forces go inside the program, before the callback, and integrate
-        // semi-implicitly; nothing of the particle that re-entered runs after it. Wind a = 100, steps
-        // h = 1/60 (warm-up) and H = 0.1083 (outer): the two reborn particles the outer loop still steps
-        // get h, H, H: v = 1.667, 12.5, 23.333 and x = 0.0278, 1.3819, 1.3819 + 23.333 · H = 3.9097; the
-        // other gets h, H: x = 1.382. Before: [3.882, 1.535, 0.181] (explicit Euler, plus the forces
-        // of the re-entered particle applied with the outer step after its callback).
-        // The stop and the start asked from onUpdate wait for the end of the outer tick, so no
-        // particle of the outer loop is stepped after the restart: the three are reborn by the warm-up and
-        // take the same steps (h, then H on the next update), x = 1.382 each.
-        expect(xs(emitter)).toEqual([1.382, 1.382, 1.382])
+        // The forces go inside the program, before the callback (wind a = 100).
+        // The stop and the start asked from onUpdate wait for the end of the outer tick, so no particle of
+        // the outer loop is stepped after the restart: the three are reborn by the warm-up and take the
+        // same steps. The warm-up covers its 0.025 s exactly, in h = 1/60 and then 1/120 for what is left,
+        // and the next update steps by H = 0.1. A constant force integrates exactly whatever the steps, so
+        // after t = 0.125 s: x = ½ · 100 · t² = 0.78125.
+        expect(xs(emitter)).toEqual([0.781, 0.781, 0.781])
         emitter.playback.destroy()
     })
 

@@ -27,9 +27,10 @@ and nothing else.
 ## Reporting a bug
 
 Open an issue with the bug report form. Give the version of Perseon, the version
-of PixiJS (or say that you do not use it), your browser or environment, and the
-smallest config or code that reproduces the problem. A reproduction that can be
-pasted and run is worth more than a long description.
+of PixiJS or Phaser (or say that you use the plain WebGL entry, the DOM entry or neither), your
+browser or environment, and the smallest config or code that reproduces the
+problem. A reproduction that can be pasted and run is worth more than a long
+description.
 
 To report a security problem, do not open an issue: see [SECURITY.md](SECURITY.md).
 
@@ -41,6 +42,14 @@ one.
 
 A change to the format of the config or to the public API is always discussed in an
 issue first.
+
+The engine never alters a library it runs on (PixiJS, Phaser, the browser): it does not
+patch it, rewrite its tables or prototypes, replace one of its inner mechanisms or fix
+its bugs from outside. Using the library the way it expects is fine, even when the
+effect reaches the whole game (registering PixiJS's advanced blend modes, publishing a
+texture in its cache), and so is anything the engine does to what it creates itself: an
+instance it builds, or a class of its own that extends one of theirs. A problem that
+comes from one of those libraries is documented as a known limit, not worked around.
 
 ## Working on the code
 
@@ -59,6 +68,22 @@ pnpm test:consumer
 ```
 
 `pnpm test:dist` checks the built package, so it runs after `pnpm build`.
+
+`pnpm test` runs the suite in several Vitest projects, so that each adapter is tested against
+the renderer versions it supports: PixiJS 6, 7 and 8, and Phaser 3 and 4. `pnpm typecheck` and
+`pnpm test:consumer` cover each of them too. To run one project:
+`pnpm exec vitest run --project phaser-v3`.
+
+The WebGL adapter in `src/webgl/` has no renderer library to test against: its tests run in
+the default project, on a double of WebGL that stands in for the context, the canvas and the
+animation frames (`src/webgl/webglTestSupport.ts`). That checks what the adapter sends to the
+GPU, not how it looks, so a change to what it draws should also be tried in a browser with a GPU.
+
+The DOM adapter in `src/dom/` runs in its own project, `dom`, on jsdom: it builds elements and writes
+their inline styles, which jsdom handles, and `src/dom/domTestSupport.ts` stands in for what jsdom lacks
+(layout, image decoding, `fetch`, `CSS.supports`). That checks what is written on each element, not how the
+browser paints it or how fast, so a change to what it writes should also be tried in a browser. To run it:
+`pnpm exec vitest run --project dom`.
 
 Every pull request runs these same commands in CI. The tests that measure memory
 allocations are only enforced on Node.js 26 and are skipped on other versions.

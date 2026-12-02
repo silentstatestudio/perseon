@@ -22,7 +22,7 @@ describe('[H02] maxVelocity', () => {
         expect(trace.last.particles[0].vx).toBeCloseTo(100, 6)
     })
 
-    test('[H02] maxVelocity caps an acceleration: vx = 100 and x = 38.48 at 0.5 s', () => {
+    test('[H02] maxVelocity caps an acceleration: vx = 100 and x = 37.48 at 0.5 s', () => {
         const trace = runTrace(
             singleLayer({
                 kinetics: {
@@ -34,12 +34,16 @@ describe('[H02] maxVelocity', () => {
             { frames: 25 },
         )
         expect(trace.last.particles[0].vx).toBeCloseTo(100, 6)
-        // formerly: x = 36.48. Semi-implicit, dt = 0.02 s: vx_k = min(8 · k, 100), capped from k = 13 (104):
-        // x = 0.02 · (Σ_{k=1..12} 8 · k + 13 · 100) = 0.02 · (624 + 1300) = 38.48.
-        expect(trace.last.particles[0].x).toBeCloseTo(38.48, 4)
+        // formerly: x = 36.48 (explicit Euler), then x = 38.48. dt = 0.02 s, so the acceleration adds 8 per
+        // step: vx_k = min(8 · k, 100), capped from k = 13 (104). The step moves the particle by the mean
+        // of its start and end velocities, u_k and v_k:
+        // k = 1..12: u = 8 · (k - 1), v = 8 · k, mean 8 · k - 4 (sum 624 - 48 = 576);
+        // k = 13: u = 96, v = 100, mean 98; k = 14..25: u = v = 100 (12 steps, 1200).
+        // x = 0.02 · (576 + 98 + 1200) = 0.02 · 1874 = 37.48.
+        expect(trace.last.particles[0].x).toBeCloseTo(37.48, 4)
     })
 
-    test('[H02] rotation.maxVelocity 3 and scale.maxVelocity 2 cap their integrators: 2.4264, 1.76 and 2', () => {
+    test('[H02] rotation.maxVelocity 3 and scale.maxVelocity 2 cap their integrators: 2.4164, 1.75 and 2', () => {
         const trace = runTrace(
             singleLayer({
                 rotation: { value: 1, velocity: 2, acceleration: 6, maxVelocity: 3 },
@@ -54,13 +58,16 @@ describe('[H02] maxVelocity', () => {
         )
         const particle = trace.last.particles[0]
         // formerly: 2.4064, 1.74 and 2 (explicit Euler: x integrated the previous tick's v).
-        // Semi-implicit (a → v, clamp, v → x), dt = 0.02 s, k = 1..25:
-        // rotation: v_k = min(2 + 0.12 · k, 3), clamped from k = 9:
-        //   1 + 0.02 · Σ_{k=1..8} (2 + 0.12 · k) + 17 · 3 · 0.02 = 1 + 0.4064 + 1.02 = 2.4264.
-        // scaleX: v_k = 1 + 0.04 · k (reaches 2 exactly at k = 25): 1 + 0.5 + 0.0008 · 325 = 1.76.
-        // scaleY: v_k = min(2 + 0.04 · k, 2) = 2: 1 + 25 · 2 · 0.02 = 2.
-        expect(particle.rotation).toBeCloseTo(2.4264, 4)
-        expect(particle.scaleX).toBeCloseTo(1.76, 4)
+        // formerly: 2.4264, 1.76 and 2 (semi-implicit: a → v, clamp, v → x).
+        // Now the step starts under the cap, a → v, clamp, and the value advances by ½ · (u + v) · dt, with u and v
+        // the velocities at the start and at the end of the step; dt = 0.02 s, k = 1..25:
+        // rotation: v = min(2 + 6 · t, 3) reaches the cap at t = 1/6 s, inside step 9. Exact up to t = 0.16:
+        //   2 · 0.16 + 3 · 0.16² = 0.3968; step 9: ½ · (2.96 + 3) · 0.02 = 0.0596; steps 10..25: 16 · 3 · 0.02 = 0.96:
+        //   1 + 0.3968 + 0.0596 + 0.96 = 2.4164.
+        // scaleX: v = 1 + 2 · t reaches 2 exactly at t = 0.5 s, so exact: 1 + 0.5 + ½ · 2 · 0.5² = 1.75.
+        // scaleY: starts at its cap, u = v = 2: 1 + 2 · 0.5 = 2.
+        expect(particle.rotation).toBeCloseTo(2.4164, 4)
+        expect(particle.scaleX).toBeCloseTo(1.75, 4)
         expect(particle.scaleY).toBeCloseTo(2, 4)
     })
 })

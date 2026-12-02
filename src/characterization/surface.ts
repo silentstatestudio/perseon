@@ -47,11 +47,10 @@ export interface SurfacePlayOptions {
     y?: number
     emit?: boolean
     /**
-     * The playback's seed. `play()` itself takes none here: the animation derives
-     * one per play (`_nextPlaybackSeed`), and both paths consume it — a new playback
-     * is built with it, a pooled one is `reseed`-ed with it. This replaces the
-     * derived value for that one call and leaves both paths as they are, so
-     * new-versus-recycled (D15) is still the engine's own behavior.
+     * The playback's seed: the `seed` option of `play()`. Without it, the
+     * playback takes the animation's `randomness.seed`. A new playback is built
+     * with it and a pooled one is re-seeded with it, so new-versus-recycled (D15)
+     * is the engine's own behavior.
      */
     seed?: number
 }
@@ -59,29 +58,16 @@ export interface SurfacePlayOptions {
 /** Play an animation once. */
 export const play = (animation: PerseonAnimation, options: SurfacePlayOptions): PerseonPlayback => {
     const { seed, ...placement } = options
-    if (seed === undefined) return animation.play(placement)
-
-    const internals = animation as unknown as { _nextPlaybackSeed: () => number | undefined }
-    const derive = internals._nextPlaybackSeed
-    internals._nextPlaybackSeed = function (this: PerseonAnimation) {
-        // Still consumed, so later unseeded plays see the sequence they would have.
-        derive.call(this)
-        return seed
-    }
-    try {
-        return animation.play(placement)
-    } finally {
-        // Back to the prototype's method: the override was an own property.
-        Reflect.deleteProperty(internals, '_nextPlaybackSeed')
-    }
+    return animation.play(seed === undefined ? placement : { ...placement, seed })
 }
 
 // ── Particle velocity (today `ParticleItem.velocityX/Y`) ────────────────────
 
 /**
  * The velocity the engine holds for a particle the renderer shows, in px/s. Not
- * derived from positions: a finite difference is the mean over the step, which
- * differs from the velocity the engine holds (D04: semi-implicit integration).
+ * derived from positions: the position advances by the mean of the velocities at
+ * the start and at the end of the step, so a finite difference gives that mean,
+ * not the velocity the engine holds at the end of the step (D04).
  */
 export const particleVelocity = (particle: IParticleVisualState): { x: number; y: number } => {
     const item = particle as ParticleItem
@@ -244,9 +230,13 @@ export const reseed = (playback: PerseonPlayback, seed: number | undefined) => {
  * How many times the engine compiles a custom parameter's value while `run`
  * executes. A `'playback'` or `'emitter'` local compiles through
  * `ParameterCompiler.compileGlobalParameterValue`; a `'particle'` one, in each
- * layer that reads it, where a Range builds its sampler with
- * `ParameterSampler.randomValueFromRange`. Both are counted (a Range of the
- * first kind counts twice, as the one calls the other). A Random list compiles
+ * layer that reads it. There a `'discrete'` Range builds its sampler with
+ * `ParameterSampler.randomValueFromRange`, and a `'continuous'` one builds its
+ * draw from `ParameterSampler.densityOf`, the table of its distribution (which
+ * `randomValueFromRange` builds too). All three are counted, so one compilation
+ * may count more than once: the count says whether anything compiled, not how
+ * many values did. A `'continuous'` Range with nothing between its bounds
+ * compiles to its number, with no table: it counts 0. A Random list compiles
  * with `compileRandomValueList`, a module function no spy reaches from here.
  * The engine compiles only on load: building an instance or a birth counts 0.
  */
@@ -256,9 +246,11 @@ export const countParameterCompilations = (run: () => void): number => {
     }
     const sampler = ParameterSampler as unknown as {
         randomValueFromRange: (...args: unknown[]) => unknown
+        densityOf: (...args: unknown[]) => unknown
     }
     const originalValue = compiler.compileGlobalParameterValue
     const originalRange = sampler.randomValueFromRange
+    const originalDensity = sampler.densityOf
     let calls = 0
     compiler.compileGlobalParameterValue = function (this: unknown, ...args: unknown[]) {
         calls++
@@ -268,11 +260,16 @@ export const countParameterCompilations = (run: () => void): number => {
         calls++
         return originalRange.apply(this, args)
     }
+    sampler.densityOf = function (this: unknown, ...args: unknown[]) {
+        calls++
+        return originalDensity.apply(this, args)
+    }
     try {
         run()
     } finally {
         compiler.compileGlobalParameterValue = originalValue
         sampler.randomValueFromRange = originalRange
+        sampler.densityOf = originalDensity
     }
     return calls
 }

@@ -1,0 +1,14 @@
+{
+    // Typechecks against PixiJS 6.5.0, the oldest PixiJS 6 the peer range admits, what
+    // `tsconfig.pixi6.json` typechecks against the latest PixiJS 6.
+    "extends": "./tsconfig.pixi6.json",
+    "compilerOptions": {
+        "paths": {
+            "pixi.js": ["./node_modules/pixi-v6-min"],
+            "@pixi/*": [
+                "./node_modules/.pnpm/pixi.js@6.5.0/node_modules/@pixi/*",
+                "../node_modules/.pnpm/pixi.js@6.5.0/node_modules/@pixi/*"
+            ]
+        }
+    }
+}

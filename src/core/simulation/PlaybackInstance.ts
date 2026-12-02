@@ -1,5 +1,6 @@
 import { createAnimationData, type AnimationData, type EmitterData } from './AnimationData'
 import { DeferredOperations } from './deferredOperations'
+import type { EmissionPath } from './EmissionPath'
 import { Emitter } from './Emitter'
 import { GlobalParameterTable, type GlobalParameterRegistry } from './GlobalParameterRegistry'
 import { LocalParameterHandle, type LocalPin } from './LocalParameterHandle'
@@ -8,7 +9,7 @@ import type { PerseonAnimation } from './PerseonAnimation'
 import type { PerseonPlayback } from './PerseonPlayback'
 import { applyInstanceNodes, pointForceIdsOf } from './instanceNodes'
 import type { ParticleItem } from './ParticleItem'
-import { SimulationClock } from './SimulationClock'
+import { FrameGate } from './FrameGate'
 import { EventBus, EventListeners, type EventRegistration } from '../events/EventBus'
 import { ReadonlyParticleSnapshot } from '../events/ReadonlyParticleSnapshot'
 import type { EmitterEventTrigger, ParticleEventTrigger } from '../events'
@@ -26,12 +27,13 @@ import {
     type UnitRef,
 } from '../parameters/unitProgram'
 import { ParameterSampler } from '../parameters/ParameterSampler'
-import { sanitizeEmitterParameter } from '../parameters/parameterValidation'
+import { describeNotSeed, isSeed, sanitizeEmitterParameter } from '../parameters/parameterValidation'
+import { EMITTER_OPTION_DOMAINS, WHOLE_NUMBER_FIELDS } from '../parameters/parametersDefinitions'
 import { ParameterTypeChecker } from '../parameters/ParameterTypeChecker'
 import { SeededRNG } from '../utils/SeededRNG'
-import { createDiagnostics } from '../utils/diagnostics'
+import { createDiagnostics, type Diagnostics } from '../utils/diagnostics'
 import { PerseonConfigError } from '../utils/PerseonConfigError'
-import { WARM_UP_MIN_STEP_SECONDS } from './warmUpStep'
+import { WARM_UP_MIN_STEP_SECONDS, WARM_UP_TIME_TOLERANCE_SECONDS } from './warmUpStep'
 import type { IRenderer, IRenderRootNode, IShape, ITicker } from '../rendering'
 import type { PlaybackOptionPath, PlaybackOptionType } from '../types/optionPaths'
 import type {
@@ -78,10 +80,7 @@ export interface PlaybackSource {
      * the `value` its config declares.
      */
     globalRegistry?: GlobalParameterRegistry
-    /**
-     * Seed override, derived per playback. Without it every replay of a seeded
-     * animation would be the same explosion down to the pixel.
-     */
+    /** The seed of this playback (`play({ seed })`); without it, the animation's `randomness.seed`, if any. */
     seed?: number
     /** The pool the instance goes back to; without one, it is the host's for good. */
     pool?: PlaybackPool
@@ -101,6 +100,12 @@ export interface EventLevels {
 }
 
 /**
+ * The most real time, in seconds, one frame of the ticker can hand the
+ * simulation, unless one step of `maxUpdateRate` is longer.
+ */
+export const MAX_FRAME_SECONDS = 0.1
+
+/**
  * `value`, or a `PerseonConfigError` when it is not a finite number of 0 or
  * more: a NaN would poison the clock and there is no running time backwards.
  * 0 is valid and freezes the simulation.
@@ -111,6 +116,29 @@ export const validTimeScale = (value: number): number => {
         `timeScale: Value must be a finite number of 0 or more (got ${String(value)})`,
         'timeScale',
     )
+}
+
+/**
+ * The seed a game passed to `what` (`play({ seed })`, `prepare({ seed })`):
+ * `value` when it is one (`isSeed`), and `undefined` both when it was not
+ * passed (`undefined` or `null`) and when it is not a seed. One that is not is ignored, never
+ * clamped, and told by the animation's diagnostics policy (`diagnostics`;
+ * without one, the default), once per animation and place: the playback runs
+ * as if no seed had been passed.
+ */
+export const playSeedOf = (value: unknown, what: string, diagnostics: Diagnostics | undefined): number | undefined => {
+    // `null` is the other way a game says "no seed": silent, like `undefined`.
+    if (value === undefined || value === null) return undefined
+    if (isSeed(value)) return value
+    const domain = EMITTER_OPTION_DOMAINS.seed
+    ;(diagnostics ?? NO_ANIMATION_DIAGNOSTICS).warnOnce(
+        `seed:ignored:${what}`,
+        `${what}: the seed ${describeNotSeed(value)} was ignored, because a seed is a whole number from ` +
+            `${domain.min} to ${domain.max}. The playback runs as if no seed had been passed: on the ` +
+            "animation's randomness.seed, or on a new one every session when it declares none.",
+        'seed',
+    )
+    return undefined
 }
 
 /**
@@ -255,8 +283,10 @@ export class PlaybackInstance {
     protected _clockConnected: boolean = false
     protected _tickerCallback: (deltaMS: number) => void
 
-    /** Master frame gate + total simulated time for the whole animation. */
-    protected _clock: SimulationClock = new SimulationClock()
+    /** The frame gate of the whole animation (`performance.maxUpdateRate`), counting real time. */
+    protected _gate: FrameGate = new FrameGate()
+    /** Total simulated time of the session in seconds: see `elapsedTotal`. */
+    protected _elapsedTotal: number = 0
     /** Gravity / damping / wind, shared by every emitter. */
     protected _externalForces: ExternalForces = new ExternalForces()
     /** Point forces (attractors / repellers), keyed by id. */
@@ -286,10 +316,31 @@ export class PlaybackInstance {
     protected _perseonListeners: EventListeners
     /** Whether a host added or removed an event name since the data declared them. */
     protected _eventNamesChanged: boolean = false
-    /** RNG for playback-scope sampling (the `'playback'` locals). */
-    protected _rng: SeededRNG
-    /** Seed every session begins from; `undefined` when the animation is unseeded. */
-    protected _initialRngSeed: number | undefined
+    /**
+     * The playback's own generator: it draws the `'playback'` locals, and only
+     * them. Every session reseeds it with `sessionSeed`.
+     */
+    protected readonly _rng: SeededRNG = new SeededRNG(0)
+    /**
+     * The generator of the births, shared by every emitter of the playback:
+     * each birth reseeds it with the seed of its particle, and every operation
+     * of a particle draws from it (its birth values, its hooks, the migration
+     * of the live ones). What one particle draws never moves another's birth.
+     */
+    protected readonly _birthRng: SeededRNG = new SeededRNG(0)
+    /** The declared seed (`play({ seed })` or the animation's), sanitized; `undefined` when there is none. */
+    protected _declaredSeed: number | undefined
+    /** The variation seed of the session in force: `hostVariationSeed`, or one drawn when it began. */
+    protected _variationSeed: number = 0
+    /**
+     * The variation seed every session of this playback begins with, fixed by
+     * a host that wants an undeclared playback to repeat (a preview that keeps
+     * its take while it is edited); `undefined`, the default, draws a new one
+     * for each session. The return to the pool takes it back to `undefined`.
+     *
+     * @internal For a host that drives the playback (the engine's own tools).
+     */
+    public hostVariationSeed: number | undefined = undefined
 
     /** Animation-wide warm-up tick budget; each emitter inherits or lowers it. */
     protected _warmUpMaxTicks: number = Infinity
@@ -358,12 +409,51 @@ export class PlaybackInstance {
      */
     public transformX: number = 0
     public transformY: number = 0
+    /**
+     * The path `traceTo` draws on the playback's transform; `null` until its first call.
+     *
+     * @internal For the playback's `transform` and its emitters' births.
+     */
+    public transformPath: EmissionPath | null = null
+
+    /**
+     * Whether a `traceTo` has drawn a path at any level in this session. Until
+     * it has, a birth reads the transforms alone (`Emitter._spawnParticle`).
+     *
+     * @internal For the `transform` of every level and the emitters' births.
+     */
+    public tracing: boolean = false
+    /**
+     * The simulated time at which the step in course began; `elapsedTotal` is
+     * where it ends. What the paths of `traceTo` time their calls with.
+     *
+     * @internal For the paths of `traceTo`.
+     */
+    public stepStartTime: number = 0
+    /**
+     * The oldest instant any emitter may still ask the playback's path of
+     * `traceTo` for: the slowest of their `pathHorizon`.
+     *
+     * @internal For the paths of `traceTo`.
+     */
+    public pathHorizon: number = 0
+    /**
+     * The paths with calls that wait for the next step to be timed: the first
+     * `_pendingCount` of them. Counted rather than emptied with `length = 0`,
+     * which would give the array's room back and take it again every frame.
+     */
+    protected _pendingPaths: EmissionPath[] = []
+    protected _pendingCount: number = 0
 
     /**
      * The factor of the simulated step: 1 by default, 0
-     * freezes the simulation without pausing it. The gate of `maxUpdateRate`
-     * counts real time, and what it lets through is multiplied by this. The
-     * return to the pool takes it back to 1.
+     * freezes the simulation without pausing it. The gates of `maxUpdateRate`
+     * (the animation's and an emitter's own) count real time, and what they let
+     * through is multiplied by this: it changes how long each step is, never
+     * how many steps there are, so a slowed-down animation steps as often as
+     * one at full speed. The real time of a frame at 0 is dropped, not kept
+     * for later. The warm-up runs at 1. The return to the pool takes it back
+     * to 1.
      */
     protected _timeScale: number = 1
     public get timeScale(): number {
@@ -446,19 +536,10 @@ export class PlaybackInstance {
         ;(options.pointForces ?? []).forEach((pointForce) => this._pointForces.add(pointForce))
 
         this._externalForces.applyOptions(options.externalForces)
-        this._clock.maxUpdateRate = options.performance?.maxUpdateRate ?? this._clock.maxUpdateRate
+        this._gate.maxUpdateRate = options.performance?.maxUpdateRate ?? this._gate.maxUpdateRate
         this.writeWarmUpMaxTicks(options.performance?.warmUpMaxTicks ?? this._warmUpMaxTicks)
 
-        // RNG before the global parameters, so their Range/List samplers have one.
-        // Sanitized like the emitter's own seed: an animation file is data from
-        // outside, and an unchecked seed reaches `SeededRNG`'s `>>> 0` where a
-        // string or NaN silently becomes seed 0 — a replay that looks right and
-        // is not the one that was asked for.
-        // `source.seed` wins: it is the animation's seed derived for THIS
-        // playback, so replays stay reproducible without being identical.
-        const declaredSeed = source?.seed ?? options.randomness?.seed
-        this._initialRngSeed = declaredSeed !== undefined ? sanitizeEmitterParameter('seed', declaredSeed) : undefined
-        this._rng = this._initialRngSeed !== undefined ? new SeededRNG(this._initialRngSeed) : new SeededRNG()
+        this.reseed(source?.seed)
 
         // The `'playback'` locals live here, compiled with the animation; the
         // emitters and layers take the locals they read. The globals are the
@@ -476,8 +557,12 @@ export class PlaybackInstance {
         // Pushed one by one, the array kept room for 17: a copy keeps room for what it holds.
         this._emitters = this._emitters.slice()
 
-        // Bound callback — keep a single reference for add/remove pairing
-        this._tickerCallback = (deltaMS: number) => this.update(deltaMS)
+        // Bound callback — keep a single reference for add/remove pairing. The ticker's delta is capped
+        // here, where the host's frames come in, and not in `update()`: a tab back from the background
+        // hands over seconds at once, and simulated in one step they would throw every particle across
+        // the screen. The cap is never below one step of the rate, so a rate under 10 still steps.
+        this._tickerCallback = (deltaMS: number) =>
+            this._frame(deltaMS, Math.max(MAX_FRAME_SECONDS, this._gate.minInterval))
 
         // Nothing is drawn here: the session draws when it begins, so a new
         // playback and a recycled one consume the RNG the same way.
@@ -798,27 +883,44 @@ export class PlaybackInstance {
     // ── Clock ───────────────────────────────────────────────────────────────
 
     /**
-     * The animation's seed, or `undefined` when it was not given one. With a seed the
-     * whole animation replays: the animation's own sampling repeats, and every emitter
-     * that inherits derives a stable seed from it.
+     * The seed declared for this playback: its `play({ seed })`, or else the
+     * animation's `randomness.seed`; `undefined` when neither was given. With
+     * one, every session is the same: the playback's own sampling repeats and
+     * every emitter that inherits derives the same seed from it (emitters in
+     * `'auto'` seed mode still vary every session). Without one,
+     * each session runs on a variation seed of its own, which this does not show.
      */
     public get seed(): number | undefined {
-        return this._initialRngSeed
+        return this._declaredSeed
     }
 
     /**
-     * The seed an inheriting emitter should use, derived from the animation's so
-     * siblings never share a stream. `undefined` when the animation is unseeded, in
-     * which case the emitter simply seeds itself at random.
+     * The seed the session in force runs on: the declared one, or else the
+     * session's variation seed. What an inheriting emitter derives its own from.
      *
-     * Derivation is keyed by the emitter's id, so reordering the animation changes
-     * nothing. An emitter without an id passes its declaration index, fixed when
-     * it is built, which is stable only while the order is — hosts that care
-     * about replay give ids.
+     * @internal For its emitters, when they begin a session.
      */
-    public deriveEmitterSeed(key: string): number | undefined {
-        if (this._initialRngSeed === undefined) return undefined
-        return SeededRNG.deriveSeed(this._initialRngSeed, key)
+    public get sessionSeed(): number {
+        return this._declaredSeed ?? this._variationSeed
+    }
+
+    /**
+     * The variation seed of the session in force: what an emitter in `'auto'`
+     * mode derives its own from, declared seed or not.
+     *
+     * @internal For its emitters, when they begin a session.
+     */
+    public get variationSeed(): number {
+        return this._variationSeed
+    }
+
+    /**
+     * The generator of the births, shared by the playback's emitters (`_birthRng`).
+     *
+     * @internal For its emitters, which hand it to their particles.
+     */
+    public get birthRng(): SeededRNG {
+        return this._birthRng
     }
 
     /**
@@ -827,7 +929,7 @@ export class PlaybackInstance {
      * of the animation reads the same phase.
      */
     public get elapsedTotal(): number {
-        return this._clock.elapsedTotal
+        return this._elapsedTotal
     }
 
     /**
@@ -836,18 +938,25 @@ export class PlaybackInstance {
      * emitter can only ever run at this rate or slower. A shortcut of `set`
      * on `performance.maxUpdateRate`: it stays in the instance's overlay,
      * which the return to the pool takes away. A value that is not a positive
-     * number is told through the diagnostics and not applied; `Infinity` is no
-     * limit. The value is sanitized as the clock does it.
+     * whole number is told through the diagnostics and not applied
+     * (`refusesPerformance`); `Infinity` is no limit. The value is sanitized as
+     * the clock does it.
      */
     public set maxUpdateRate(value: number) {
-        if (!ParameterTypeChecker.isPositiveNumber(value)) {
-            this.reportPerformanceRefused('maxUpdateRate', value)
-            return
-        }
+        if (this.refusesPerformance('maxUpdateRate', value)) return
         this._shortcut('performance.maxUpdateRate').set(sanitizeEmitterParameter('maxUpdateRate', value))
     }
     public get maxUpdateRate(): number {
-        return this._clock.maxUpdateRate
+        return this._gate.maxUpdateRate
+    }
+
+    /**
+     * The shortest step of the animation in seconds, `1 / maxUpdateRate` as its gate holds it.
+     *
+     * @internal For its emitters, which compare their own interval with it.
+     */
+    public get minUpdateInterval(): number {
+        return this._gate.minInterval
     }
 
     /**
@@ -856,7 +965,7 @@ export class PlaybackInstance {
      * @internal For the instance's nodes (`instanceNodes`).
      */
     public writeMaxUpdateRate(value: number) {
-        this._clock.maxUpdateRate = value
+        this._gate.maxUpdateRate = value
         // Emitters inherit or clamp against this, so their gates follow it.
         this._emitters.forEach((emitter) => emitter.refreshInheritedPerformance())
     }
@@ -867,10 +976,7 @@ export class PlaybackInstance {
      * `performance.warmUpMaxTicks`, like `maxUpdateRate`.
      */
     public set warmUpMaxTicks(value: number) {
-        if (!ParameterTypeChecker.isPositiveNumber(value)) {
-            this.reportPerformanceRefused('warmUpMaxTicks', value)
-            return
-        }
+        if (this.refusesPerformance('warmUpMaxTicks', value)) return
         this._shortcut('performance.warmUpMaxTicks').set(sanitizeEmitterParameter('warmUpMaxTicks', value))
     }
     public get warmUpMaxTicks(): number {
@@ -913,15 +1019,19 @@ export class PlaybackInstance {
     }
 
     /**
-     * Replace the seed this playback replays from, and re-derive every emitter's
-     * inherited one. A pool calls it before handing the playback out again: a
-     * session begins from the CURRENT seed, so without this every reuse would be
-     * the same explosion. It draws nothing; the next `start()` does.
+     * Declare the seed of this playback: `seed`, or else the animation's
+     * `randomness.seed`, or none. The constructor declares it, and a pool before
+     * handing the playback out again, so a recycled playback and a new one run
+     * the same. What the game passes is checked before (`playSeedOf`), so a
+     * `seed` that is not one does not get here. Beyond that, the seed is only
+     * clamped to the domain of the `seed` option,
+     * silently and with no warning; `NaN` is not repaired, so it reaches
+     * `SeededRNG`'s `>>> 0`, seeds 0, and `seed` reports `NaN`. It draws
+     * nothing; the next session begins from it.
      */
     public reseed(seed: number | undefined) {
-        this._initialRngSeed = seed
-        this._rng = seed !== undefined ? new SeededRNG(seed) : new SeededRNG()
-        this._emitters.forEach((emitter) => emitter.reseedFromAnimation())
+        const declared = seed ?? this._data.options.randomness?.seed
+        this._declaredSeed = declared === undefined ? undefined : sanitizeEmitterParameter('seed', declared)
     }
 
     /** Position of the whole animation within its parent. */
@@ -1166,6 +1276,7 @@ export class PlaybackInstance {
         this.transformY = 0
         this._timeScale = 1
         this._autoRelease = false
+        this.hostVariationSeed = undefined
         this._lastEvent = undefined
         this._invalidDeltaReported = false
         for (let i = 0; i < this._emitters.length; i++) this._emitters[i].backToTemplate()
@@ -1754,8 +1865,21 @@ export class PlaybackInstance {
      * Main update entry point. Callable with a delta-ms number directly so the
      * engine is decoupled from any ticker library — the ITicker adapter just
      * forwards the per-frame delta.
+     *
+     * The delta is real time: it is turned into seconds once, here, and fed to
+     * the animation's gate. When the gate opens, what it lets through is
+     * multiplied by `timeScale` and simulated as one step (`_tick`). Called by
+     * hand, the delta is not capped; the ticker's is (`MAX_FRAME_SECONDS`).
      */
     public update(deltaMS: number) {
+        this._frame(deltaMS, Infinity)
+    }
+
+    /**
+     * One frame of the host: `update()` with the real time of the frame capped
+     * at `maxSec`.
+     */
+    protected _frame(deltaMS: number, maxSec: number) {
         // One boolean read per tick and instance.
         if (this._rootNode.hostDestroyed) {
             this._endHostDestroyed()
@@ -1768,13 +1892,18 @@ export class PlaybackInstance {
             if (deltaMS !== 0) this._reportInvalidDelta(deltaMS)
             return
         }
-        const frameElapsedSec = this._clock.advance(deltaMS, this._timeScale)
-        if (frameElapsedSec === 0) return
+        const frameSec = deltaMS / 1000
+        const realSec = this._gate.advance(frameSec > maxSec ? maxSec : frameSec)
+        if (realSec === 0) return
+        const stepSec = realSec * this._timeScale
+        // At a `timeScale` of 0 the gate has emptied and nothing steps: a frozen
+        // animation does not owe the time it spent frozen.
+        if (stepSec === 0) return
 
         this._tickDepth += 1
         let completed = false
         try {
-            this._updateEmitters(frameElapsedSec * 1000, false)
+            this._tick(realSec, stepSec, false)
             completed = true
         } finally {
             this._tickDepth -= 1
@@ -1963,6 +2092,31 @@ export class PlaybackInstance {
     }
 
     /**
+     * Whether a `maxUpdateRate` or `warmUpMaxTicks` given to a shortcut is
+     * refused, and then reported by the diagnostics policy and not applied:
+     * one that is not a positive number (`reportPerformanceRefused`), or a
+     * finite one with decimals when its field counts whole things
+     * (`WHOLE_NUMBER_FIELDS`). `Infinity`, "no limit", is taken.
+     *
+     * @internal For the shortcuts of the playback and of its emitters.
+     */
+    public refusesPerformance(name: 'maxUpdateRate' | 'warmUpMaxTicks', value: number): boolean {
+        if (!ParameterTypeChecker.isPositiveNumber(value)) {
+            this.reportPerformanceRefused(name, value)
+            return true
+        }
+        if (!Number.isFinite(value) || Number.isInteger(value) || !WHOLE_NUMBER_FIELDS.has(name)) return false
+        const domain = EMITTER_OPTION_DOMAINS[name]
+        const diagnostics = this.data.sources.diagnostics ?? NO_ANIMATION_DIAGNOSTICS
+        diagnostics.warnOnce(
+            `performance-whole:${name}`,
+            `${name} = ${value} is not a whole number from ${domain.min} to ${domain.max}: it was not applied.`,
+            `performance.${name}`,
+        )
+        return true
+    }
+
+    /**
      * Report an `update()` with a delta that is not a finite, non-negative number, by the
      * diagnostics policy: once per instance, and the delta is ignored.
      */
@@ -1994,16 +2148,16 @@ export class PlaybackInstance {
 
     /**
      * The one initialization of a play session, the same for a new playback and
-     * a recycled one: the RNG back to its seed,
+     * a recycled one: the session's variation seed (the host's, or a new one),
+     * the RNG back to the session's seed,
      * an empty session, the `'playback'` locals drawn with that RNG (read or
      * not) and the Linked ones evaluated, in topological order; then each
-     * emitter is armed (its RNG, its session nodes, and its `'emitter'` locals
+     * emitter is armed (its seeds, its session nodes, and its `'emitter'` locals
      * when its emission opens) and the warm-up runs.
      */
     protected _beginSession(emit: boolean | ((emitter: Emitter, index: number) => boolean)) {
-        if (this._initialRngSeed !== undefined) {
-            this._rng.reseed(this._initialRngSeed)
-        }
+        this._variationSeed = this.hostVariationSeed ?? SeededRNG.createRandomSeed()
+        this._rng.reseed(this.sessionSeed)
         this._clearSession()
 
         this._playbackLocals.draw(this._rng)
@@ -2074,9 +2228,34 @@ export class PlaybackInstance {
         if (this._sets?.overlay?.holders.length === 0) this.overlay = null
     }
 
-    /** Rewind the clock and the list memory of the `'playback'` locals. Draws nothing. */
+    /**
+     * Time `path` at the next step: a `traceTo` has just left a call pending in it.
+     *
+     * @internal For the `transform` of every level.
+     */
+    public queuePath(path: EmissionPath) {
+        this.tracing = true
+        if (path.queued) return
+        path.queued = true
+        this._pendingPaths[this._pendingCount++] = path
+    }
+
+    /** Empty the path of every level: the playback's, its emitters' and their layers'. */
+    protected _clearPaths() {
+        this.tracing = false
+        this.transformPath?.clear()
+        for (const emitter of this._emitters) emitter.clearPaths()
+        for (let i = 0; i < this._pendingCount; i++) this._pendingPaths[i].queued = false
+        this._pendingCount = 0
+    }
+
+    /** Rewind the clock and the list memory of the `'playback'` locals, and empty the paths of `traceTo`. Draws nothing. */
     protected _clearSession() {
-        this._clock.reset()
+        this._gate.reset()
+        this._elapsedTotal = 0
+        this.stepStartTime = 0
+        // No path of `traceTo` outlives its session.
+        if (this.tracing) this._clearPaths()
         this._playbackLocals.resetState()
     }
 
@@ -2088,9 +2267,16 @@ export class PlaybackInstance {
     }
 
     /**
-     * Simulate the declared warm-up before the first real frame. The whole animation
-     * is stepped in `minInterval` slices — so the shared clock stays coherent —
-     * while each emitter only simulates until its own `simulateTime` is spent.
+     * Simulate the declared warm-up before the first real frame, through the
+     * same step as a frame (`_tick`), at real and simulated time alike (the
+     * warm-up ignores `timeScale`). The longest `simulateTime` of the emitters
+     * is covered in `ceil(simulateTime × maxUpdateRate)` steps of
+     * `1 / maxUpdateRate` (no shorter than `WARM_UP_MIN_STEP_SECONDS`), the last
+     * one only as long as what is left; each emitter only steps while it has
+     * its own `simulateTime` and `warmUpMaxTicks` left. An emitter with a rate
+     * of its own then steps by the time its gate still holds. Then every emitter is
+     * topped up to its `ensureAliveCount`, and the render groups are synced
+     * once.
      */
     protected _runWarmUp() {
         let targetTime = 0
@@ -2099,35 +2285,57 @@ export class PlaybackInstance {
         }
 
         if (targetTime > 0) {
-            // Step size matches the runtime frame interval so warm-up faithfully
-            // replicates the physics cadence the animation will run at after start(),
-            // down to a floor: a rate with no limit would otherwise tick a million times a second.
-            // The loop ends when the longest warm-up is served or every emitter
-            // has spent its own budget — each one caps its own ticks, so a light
-            // emitter can never make a capped one simulate more than it asked.
-            const simulationStepSec = Math.max(this._clock.minInterval, WARM_UP_MIN_STEP_SECONDS)
-            let elapsedSimulated = 0
-
-            while (elapsedSimulated < targetTime && this._emitters.some((emitter) => emitter.hasWarmUpBudget)) {
-                const deltaSec = Math.min(simulationStepSec, targetTime - elapsedSimulated)
-                const frameElapsedSec = this._clock.advance(deltaSec * 1000)
-                if (frameElapsedSec > 0) {
-                    this._updateEmitters(frameElapsedSec * 1000, true)
-                }
-                elapsedSimulated += deltaSec
+            const stepSec = Math.max(this._gate.minInterval, WARM_UP_MIN_STEP_SECONDS)
+            // The steps add up in floating point: an exact multiple must not run one more, a sliver long.
+            const steps = Math.ceil((targetTime - WARM_UP_TIME_TOLERANCE_SECONDS) / stepSec)
+            for (let i = 1; i <= steps && this._anyWarmUpBudget(); i++) {
+                const deltaSec = i < steps ? stepSec : targetTime - (steps - 1) * stepSec
+                this._tick(deltaSec, deltaSec, true)
             }
         }
 
-        this._emitters.forEach((emitter) => emitter.fillEnsureAliveCount())
+        // A listener of a birth or of a step may throw: the groups are synced all the same and its error is the one that leaves.
+        try {
+            this._emitters.forEach((emitter) => emitter.releaseHeldWarmUp())
+            this._emitters.forEach((emitter) => emitter.fillEnsureAliveCount())
+        } catch (error) {
+            try {
+                this._syncEmitters()
+            } catch {
+                // The listener's own error is the one to report.
+            }
+            throw error
+        }
+        this._syncEmitters()
+    }
+
+    /** Whether any emitter still has warm-up to simulate. */
+    protected _anyWarmUpBudget(): boolean {
+        for (const emitter of this._emitters) {
+            if (emitter.hasWarmUpBudget) return true
+        }
+        return false
     }
 
     /**
-     * Refresh the animation's linked parameters and clock modulators, then step
-     * every emitter. During warm-up an emitter only steps while it has
-     * `simulateTime` budget left.
+     * One step of the animation: its simulated time advances by `stepSec`, its
+     * linked parameters and clock modulators are refreshed, and every emitter
+     * steps (`Emitter.tick`). In a frame, the render groups of every emitter
+     * that stepped are synced once, at the end of the step; the warm-up syncs
+     * once, when it is over.
+     *
+     * A host listener that throws leaves the step there, and the emitters after
+     * it do not step. The groups are synced all the same, so no particle that
+     * died is left drawn, and the error the listener threw is the one that
+     * leaves.
+     * @param realSec the real time the step covers, which an emitter's own gate counts.
+     * @param stepSec the simulated time: `realSec × timeScale`.
      */
-    protected _updateEmitters(deltaMS: number, warmUp: boolean) {
-        // Tick 2, BEFORE any emitter reads them: the Linked
+    protected _tick(realSec: number, stepSec: number, warmUp: boolean) {
+        this.stepStartTime = this._elapsedTotal
+        this._elapsedTotal += stepSec
+        if (this.tracing) this._advancePaths()
+        // BEFORE any emitter reads them: the Linked
         // `'playback'` locals in topological order, then the clock modulators.
         // Fixed, Range and Random list parameters were already sampled at their
         // scope's transition moment, so this only touches the linked subset.
@@ -2137,13 +2345,66 @@ export class PlaybackInstance {
         this._playbackLocals.updateLinked(this)
         this._sampleClockModulators()
 
-        for (const emitter of this._emitters) {
-            if (warmUp) emitter.warmUpStep(deltaMS)
-            else emitter.update(deltaMS)
+        try {
+            for (const emitter of this._emitters) emitter.tick(realSec, stepSec, warmUp)
+        } catch (error) {
+            try {
+                this._syncEmitters()
+            } catch {
+                // The step's own error is the one to report.
+            }
+            throw error
         }
         // The end of the session is told by `update()`, after what was asked in the tick. The warm-up is
         // simulated before the session opens, so an animation short enough to end inside it reports
         // finished on the first real frame instead of during `start()`.
+        if (!warmUp) this._syncEmitters()
+    }
+
+    /**
+     * At the start of a step, bring the paths of `traceTo` up to it, before
+     * any birth reads them: first drop the points no emitter can ask for any
+     * more, then give the calls made since the last step their times in this
+     * one. The slowest emitter decides for the playback's path, by the end of
+     * its last step, whatever rate it declares. A step asked from inside
+     * another (an `update()` from a listener) drops nothing: the emitters of
+     * the outer step that have not stepped yet still read its points.
+     */
+    protected _advancePaths() {
+        if (this._tickDepth === 1) {
+            const emitters = this._emitters
+            for (let i = 0; i < emitters.length; i++) emitters[i].prunePaths()
+            let horizon = this.stepStartTime
+            for (let i = 0; i < emitters.length; i++) {
+                if (emitters[i].pathHorizon < horizon) horizon = emitters[i].pathHorizon
+            }
+            this.pathHorizon = horizon
+            this.transformPath?.prune(this)
+        }
+        const pending = this._pendingPaths
+        for (let i = 0; i < this._pendingCount; i++) pending[i].stamp(this)
+        this._pendingCount = 0
+    }
+
+    /**
+     * Sync the render groups of every emitter that stepped since its last
+     * sync. Every one is synced even if one throws; the first error is
+     * rethrown at the end.
+     */
+    protected _syncEmitters() {
+        let failed = false
+        let firstError: unknown
+        for (const emitter of this._emitters) {
+            try {
+                emitter.syncLayers()
+            } catch (error) {
+                if (!failed) {
+                    failed = true
+                    firstError = error
+                }
+            }
+        }
+        if (failed) throw firstError
     }
 
     /**
@@ -2151,7 +2412,7 @@ export class PlaybackInstance {
      * owns it: every particle of the tick reads that value.
      */
     protected _sampleClockModulators() {
-        const time = this._clock.elapsedTotal
+        const time = this._elapsedTotal
         for (const emitter of this._emitters) {
             const layers = emitter.layers
             for (let i = 0; i < layers.length; i++) layers[i].sampleClockModulators(time)

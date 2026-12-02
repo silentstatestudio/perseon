@@ -4,15 +4,17 @@ import type { CustomParameterOption, GlobalParameterOption } from './parameters'
 import type { RegionOptions } from './regions'
 
 /**
- * Randomness of the animation itself — what drives the sampling of its
- * `'playback'` locals.
- * Emitters seed themselves separately (`EmitterOptions.randomness`).
+ * Randomness of the animation: the seed of its playbacks, which samples their
+ * `'playback'` locals and which every emitter that inherits derives its own
+ * seed from. An emitter can seed itself instead (`EmitterOptions.randomness`).
  */
 export interface AnimationRandomnessOptions {
     /**
-     * Fixed seed for animation-scope sampling. With one, the animation replays
-     * identically and `reset()` returns to it; without one, a fresh random seed
-     * is drawn when the engine is constructed and a reset keeps rolling forward.
+     * Fixed seed of every playback (`play({ seed })` gives one playback
+     * another). With one, every play and every `reset()` is the same, except
+     * for emitters in `'auto'` seed mode, which vary every session whatever
+     * is declared; without one, each of them draws a new random seed and varies.
+     * A whole number from 0 to 4294967295; any other value does not load.
      */
     seed?: number
 }
@@ -76,7 +78,7 @@ export interface ParticleAnimationOptions {
      * `sampleScope` says when they are drawn; names are shared with the globals.
      */
     localParameters?: CustomParameterOption[]
-    /** Seeding of the animation's own RNG, which samples the `'playback'` locals. */
+    /** The seed of its playbacks: their `'playback'` locals, and every emitter that inherits. */
     randomness?: AnimationRandomnessOptions
     /** Frame-rate cap for the whole simulation. */
     performance?: PerformanceOptions

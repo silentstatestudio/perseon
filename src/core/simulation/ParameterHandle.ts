@@ -2,6 +2,7 @@ import { ParameterTypeChecker } from '../parameters/ParameterTypeChecker'
 import {
     OPTION_PATH_CATALOG,
     findOptionPathEntry,
+    wholeNumberDomainOf,
     type OptionNodeKind,
     type OptionPathEntry,
     type OptionScope,
@@ -10,6 +11,7 @@ import {
 } from '../parameters/optionPaths'
 import { checkSetShape, preparePlainValue, prepareSet, reportClip } from '../parameters/setValidation'
 import { withHolders, type InstanceOverlay, type OverlayHolder } from '../parameters/unitProgram'
+import { assertWholeNumber } from '../parameters/parameterValidation'
 import { PerseonConfigError } from '../utils/PerseonConfigError'
 import { createDiagnostics } from '../utils/diagnostics'
 import type {
@@ -243,7 +245,12 @@ export class ParameterHandle<T> {
     /**
      * The node's whole config, in the shape of the format. Validated
      * against what the instance runs before anything changes: a rejected one
-     * throws a `PerseonConfigError` and leaves the instance as it was.
+     * throws a `PerseonConfigError` and leaves the instance as it was. A
+     * number out of its domain is clipped to it, with a warning; on a node that
+     * counts whole things (a burst's `count`, `repeat`, `ensureAliveCount`,
+     * `capacity.maxAlive`, the `performance` limits, a sprite's `animationFPS`
+     * and `startFrame`), a number with decimals, fixed, a bound of a Range or a
+     * value of a List, is rejected, as a file with it does not load.
      */
     public set(config: T | number | string): void {
         if (this._isOver('set')) return
@@ -510,14 +517,17 @@ export class ParameterHandle<T> {
 
     /**
      * A finite number clipped to `domain`, as `prepareSet` takes it: a
-     * `PerseonConfigError` for one that is not finite, a warning once per node
-     * for one it clips.
+     * `PerseonConfigError` for one that is not finite, or with decimals on a
+     * node that counts whole things, a warning once per node for one it clips.
      * @internal
      */
     protected _plainNumber(value: number, domain: NumericDomain, path: string): number {
         if (!Number.isFinite(value)) {
             throw new PerseonConfigError(`Parameter ${path}: Value must be a finite number (got ${value})`, path)
         }
+        // A node that counts whole things refuses decimals, as `validate` does, before any clipping.
+        const whole = wholeNumberDomainOf(this._entry)
+        if (whole !== undefined) assertWholeNumber(path, value, whole)
         const clipped = value < domain.min ? domain.min : value > domain.max ? domain.max : value
         if (clipped !== value) {
             reportClip(
@@ -788,10 +798,10 @@ const CONSTRUCTION_HINTS: Readonly<Record<string, string>> = {
         'The render group of the layer is built with it: another blend mode is another animation (createAnimation).',
     'capacity.initialPoolSize': 'The pool is built with it: another size is another animation (createAnimation).',
     'randomness.seed':
-        'The RNG is seeded when the instance is built: a seed for one reproduction is the seed option of play, ' +
+        'The RNG is reseeded when each session begins: a seed for one reproduction is the seed option of play, ' +
         'and another seed for all of them, another animation (createAnimation).',
     'randomness.seedMode':
-        'The RNG is seeded when the instance is built: a seed for one reproduction is the seed option of play, ' +
+        'The RNG is reseeded when each session begins: a seed for one reproduction is the seed option of play, ' +
         'and another mode for all of them, another animation (createAnimation).',
 }
 

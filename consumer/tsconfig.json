@@ -9,5 +9,5 @@
         "noEmit": true,
         "types": []
     },
-    "files": ["consumer.ts", "mustNotCompile.ts"]
+    "files": ["consumer.ts", "consumer.webgl.ts", "consumer.dom.ts", "mustNotCompile.ts"]
 }

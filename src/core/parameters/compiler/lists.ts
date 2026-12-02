@@ -18,7 +18,7 @@ export function compileRandomValueList<T>(
     slots: RandomListSlotAllocator,
     node?: string,
 ): (rng: SeededRNG, state: RandomListState) => T {
-    const cumulativeWeights = new Float32Array(list.values.length)
+    const cumulativeWeights = new Float64Array(list.values.length)
     // Only `ordered` and `shuffle` keep memory; `random` is weighted
     // sampling with no history, so it reserves nothing.
     const stateSlot = list.selectionMode === 'random' ? -1 : slots.listStateSlotCount++

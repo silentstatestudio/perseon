@@ -7,6 +7,10 @@ import { describe, expect, it } from 'vitest'
 import * as root from '../index'
 import * as pixiV8 from '../pixi-v8'
 import * as pixiV7 from '../pixi-v7'
+import * as pixiV6 from '../pixi-v6'
+import * as phaser from '../phaser'
+import * as webgl from '../webgl'
+import * as dom from '../dom'
 import * as authoring from '../authoring'
 import * as testing from '../testing'
 import { USAGE } from '../cli/main'
@@ -170,6 +174,10 @@ const ENTRY_SOURCES: Readonly<Record<string, string>> = {
     '@silentstatestudio/perseon/core': 'src/core/index.ts',
     '@silentstatestudio/perseon/pixi-v8': 'src/pixi-v8/index.ts',
     '@silentstatestudio/perseon/pixi-v7': 'src/pixi-v7/index.ts',
+    '@silentstatestudio/perseon/pixi-v6': 'src/pixi-v6/index.ts',
+    '@silentstatestudio/perseon/phaser': 'src/phaser/index.ts',
+    '@silentstatestudio/perseon/webgl': 'src/webgl/index.ts',
+    '@silentstatestudio/perseon/dom': 'src/dom/index.ts',
     '@silentstatestudio/perseon/authoring': 'src/authoring/index.ts',
     '@silentstatestudio/perseon/testing': 'src/testing/index.ts',
 }
@@ -260,7 +268,7 @@ const knownNames = (): Set<string> => {
     }
     for (const sources of Object.values(authoring.LINKED_SOURCE_CATALOG))
         for (const source of sources) names.add(source)
-    for (const module of [root, pixiV8, pixiV7, authoring, testing])
+    for (const module of [root, pixiV8, pixiV7, pixiV6, phaser, webgl, dom, authoring, testing])
         for (const name of Object.keys(module)) names.add(name)
     for (const option of USAGE.match(/(?<![\w-])--?[a-z][\w-]*/g) ?? []) names.add(option)
     names.add('perseon')

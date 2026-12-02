@@ -1,0 +1,17 @@
+{
+    // `skipLibCheck: true`, unlike the other consumers: the declarations of PixiJS 6.5 itself do not compile
+    // against a current DOM library (`@pixi/text`). That the built declarations name only what PixiJS 6
+    // exports is checked by `src/packaging/distDeclarations.test.ts` instead.
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "strict": true,
+        "skipLibCheck": true,
+        "noEmit": true,
+        "types": [],
+        "paths": { "pixi.js": ["../node_modules/pixi-v6"] }
+    },
+    "files": ["consumer.v6.ts"]
+}

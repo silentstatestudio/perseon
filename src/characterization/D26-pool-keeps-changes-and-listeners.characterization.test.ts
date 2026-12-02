@@ -32,8 +32,11 @@ describe('[D26] a playback back from the pool starts from the data and the decla
         // formerly: `expect(second.gravity).toBe(500)`.
         expect(second.gravity).toBe(0)
 
-        const particle = stage.pump(20, 5).particles[0]
-        // formerly: `toBeCloseTo(50, 6)`.
+        // The particle lives 0.1 s (5 frames of 20 ms) and is not drawn on the frame it completes its life, so it is
+        // read on frame 4, while it is alive (formerly it was read on frame 5).
+        const particle = stage.pump(20, 4).particles[0]
+        // formerly: `toBeCloseTo(50, 6)` on frame 5 (500 px/s² × 0.1 s). A patch that had survived would give
+        // 500 × 4 × 0.02 s = 40 on frame 4; the declared gravity of 0 gives 0.
         expect(particle.vy).toBeCloseTo(0, 6)
     })
 

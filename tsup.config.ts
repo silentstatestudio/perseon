@@ -42,6 +42,10 @@ export default defineConfig({
         'core/index': 'src/core/index.ts',
         'pixi-v8/index': 'src/pixi-v8/index.ts',
         'pixi-v7/index': 'src/pixi-v7/index.ts',
+        'pixi-v6/index': 'src/pixi-v6/index.ts',
+        'phaser/index': 'src/phaser/index.ts',
+        'webgl/index': 'src/webgl/index.ts',
+        'dom/index': 'src/dom/index.ts',
         'authoring/index': 'src/authoring/index.ts',
         'testing/index': 'src/testing/index.ts',
         // The command line: built, but not an entry of `exports`. `bin/perseon.mjs` loads it.

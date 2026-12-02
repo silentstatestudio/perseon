@@ -391,21 +391,24 @@ describe('PerseonPlayback animation-scope randomness and validation', () => {
         engine.update(1000)
 
         expect(samples.a).not.toEqual(firstRun)
+        // Each session runs on a variation seed of its own, which `seed` does not show.
         expect(engine.seed).toBeUndefined()
-        expect(engine.deriveEmitterSeed('a')).toBeUndefined()
 
         engine.destroy()
     })
 
-    test('derived seeds are stable per id and unrelated between ids', () => {
+    // Each emitter derives its own seed from its id when its session begins; the
+    // test checks it through what is born.
+    test('a derived seed is stable per id and does not depend on the siblings', () => {
         const [only] = createTestEmitters([burstEmitter('a')], { randomness: { seed: 4242 } })
-        const engine = only.playback
+        expect(only.playback.seed).toBe(4242)
+        only.playback.destroy()
 
-        expect(engine.seed).toBe(4242)
-        expect(engine.deriveEmitterSeed('a')).toBe(engine.deriveEmitterSeed('a'))
-        expect(engine.deriveEmitterSeed('a')).not.toBe(engine.deriveEmitterSeed('b'))
+        const alone = runAnimation(['a'], 4242)
+        const withSibling = runAnimation(['a', 'b'], 4242)
 
-        engine.destroy()
+        expect(withSibling.a).toEqual(alone.a)
+        expect(withSibling.b).not.toEqual(alone.a)
     })
 })
 
@@ -532,8 +535,9 @@ describe('PerseonPlayback finish detection', () => {
         ])
         const playback = a.playback
 
+        // A burst is born with the whole step as its age: a step shorter than the lifetime leaves it alive.
         playback.start(true)
-        playback.update(1000)
+        playback.update(100)
         expect(playback.numberOfParticles).toBe(4)
 
         // Past the particles' lifetime, well inside the gap.
@@ -579,8 +583,9 @@ describe('PerseonPlayback finish detection', () => {
         ])
         const playback = a.playback
 
+        // Born with the whole step as their age: a step shorter than the lifetime leaves them alive.
         playback.start(true)
-        playback.update(1000)
+        playback.update(100)
 
         // Emission is over, but the particles are not.
         expect(playback.emitters[0].isExhausted).toBe(true)
@@ -667,9 +672,10 @@ describe('PerseonPlayback finish detection', () => {
         expect(playback.isFinished).toBe(false)
         expect(results).toEqual([])
 
-        // Re-opened, it emits again — which a spent emitter could not do.
+        // Re-opened, it emits again — which a spent emitter could not do. Its first particle is born at the
+        // start of the step, and lives through a step shorter than its lifetime.
         a.spawn = true
-        playback.update(1000)
+        playback.update(30)
         expect(playback.numberOfParticles).toBeGreaterThan(0)
 
         playback.destroy()
@@ -784,8 +790,9 @@ describe('PerseonPlayback finish detection', () => {
         const results: string[] = []
         playback.onFinished((result) => results.push(result.reason))
 
+        // A step shorter than the lifetime: the burst is still alive at its end.
         playback.start(true)
-        playback.update(1000)
+        playback.update(100)
         expect(results).toEqual([])
 
         playback.update(500)
@@ -1139,13 +1146,14 @@ describe('degenerate and global-scope corners of finish detection', () => {
         )
         const playback = a.playback
 
+        // Steps shorter than the lifetime: the session is not over when the reset comes.
         playback.start(true)
-        playback.update(1000)
+        playback.update(500)
         const firstSession = [...seen]
         seen.length = 0
 
         playback.reset()
-        playback.update(1000)
+        playback.update(500)
 
         expect(seen).toEqual(firstSession)
 

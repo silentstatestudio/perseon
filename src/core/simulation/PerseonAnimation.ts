@@ -3,12 +3,12 @@ import { GlobalParameterTable, type GlobalParameterRegistry } from './GlobalPara
 import { LocalDefaultHandle, type LocalDefault } from './LocalDefaultHandle'
 import { localValueOf } from './LocalParameterHandle'
 import { PerseonPlayback, unknownEventError } from './PerseonPlayback'
-import { PlaybackInstance, validTimeScale, type EventLevels, type PlaybackPool } from './PlaybackInstance'
+import { PlaybackInstance, playSeedOf, validTimeScale, type EventLevels, type PlaybackPool } from './PlaybackInstance'
 import { finiteOffset } from './TransformFacade'
 import { describeAnimation, type AnimationDescription } from './describeAnimation'
 import { EventListeners } from '../events/EventBus'
-import { localDeclarationOf, localDomainOf } from '../parameters/setValidation'
-import { SeededRNG } from '../utils/SeededRNG'
+import { customValueBoundsOf } from '../parameters/customValues'
+import { localDeclarationOf } from '../parameters/setValidation'
 import type { IRenderer, ITicker } from '../rendering'
 import { createDiagnostics, type Diagnostics } from '../utils/diagnostics'
 import type { ParticleAnimationOptions, PerseonEvent, Unsubscribe } from '../types'
@@ -28,14 +28,27 @@ interface AnimationPlacementOptions {
     /**
      * The seed of this playback: the same seed with the
      * same customization gives the same sequence, whether the instance is new
-     * or recycled. By default, the one the animation derives for each play.
+     * or recycled. By default, the animation's `randomness.seed`, so every play
+     * of a seeded animation is the same; without one either, each play varies.
+     *
+     * A seed is a whole number from 0 to 4294967295, the same range as
+     * `randomness.seed`. Anything else (a string, a number with
+     * decimals, `NaN`, an infinity, a negative number or one above that range)
+     * is ignored, and the playback runs as if no seed had been passed. It is
+     * told by the diagnostics policy, naming the value and the valid range:
+     * under `'warn'`, the default, it prints once per animation and does not
+     * throw; under `'throw'` it is a `PerseonConfigError`, before any instance
+     * is taken.
      */
     seed?: number
     /**
      * The values of its locals for this playback, by id: each
      * one pins its local, as `playback.param(id).set(value)` does, on top of
-     * the template's defaults. A number is clipped to the local's domain; a
-     * label is one the local declares.
+     * the template's defaults. A `'continuous'` local takes a number, clipped
+     * to its domain; a `'discrete'` one a number, rounded to the nearest whole
+     * number and then clipped; a `'label'` one the name of one of its labels.
+     * A number for a `'label'` local, a label for a number one, or a label the
+     * local does not declare is told once, and that local is not pinned.
      */
     params?: Record<string, number | string>
     /**
@@ -159,13 +172,6 @@ export class PerseonAnimation<TParent = unknown> {
         reclaim: (instance) => this._reclaim(instance),
         forget: (instance) => this._forget(instance),
     }
-    /**
-     * How many times this animation has been played. The key each play's seed is
-     * derived from, so the sequence is stable for a given animation whether or
-     * not the pool happened to have something to hand back.
-     * @internal
-     */
-    protected _played: number = 0
     /**
      * The defaults of its locals, by id: what each instance copies when it is prepared. `null`
      * without any, so a `play()` pays nothing for them.
@@ -339,7 +345,7 @@ export class PerseonAnimation<TParent = unknown> {
      * otherwise: at its natural end the instance goes back to the pool.
      */
     public play(options: AnimationPlayOptions<TParent>): PerseonPlayback {
-        const playback = this._prepare(options, options.autoRelease ?? true)
+        const playback = this._prepare(options, options.autoRelease ?? true, 'play')
         try {
             playback.start(options.emit ?? true)
         } catch (error) {
@@ -361,28 +367,32 @@ export class PerseonAnimation<TParent = unknown> {
      * with `autoRelease` at `false` unless `options` says otherwise: the
      * playback is the game's, and at its natural end it is left stopped.
      *
-     * A local in `params` that the animation does not declare, or a value it
-     * rejects, or a `transform` that is not finite, or a `timeScale` that is negative or not finite, throws a
-     * `PerseonConfigError` before any instance is taken.
+     * A local in `params` that the animation does not declare, or a number
+     * in it that is not finite, or a `transform` that is not finite, or a `timeScale` that is negative or not finite, throws a
+     * `PerseonConfigError` before any instance is taken. A value of `params`
+     * its local cannot take (a number for a `'label'` local, a label for a
+     * number one, a label it does not declare) is told once and pins nothing.
+     * A `seed` that is not one is told once and ignored (see `seed`).
      */
     public prepare(options: AnimationPlayOptions<TParent>): PerseonPlayback {
-        return this._prepare(options, options.autoRelease ?? false)
+        return this._prepare(options, options.autoRelease ?? false, 'prepare')
     }
 
-    /** @internal `prepare`, with the `autoRelease` that `play` or `prepare` defaults to. */
-    protected _prepare(options: AnimationPlayOptions<TParent>, autoRelease: boolean): PerseonPlayback {
+    /** @internal `prepare`, with the `autoRelease` that `play` or `prepare` defaults to, and which of them it is. */
+    protected _prepare(
+        options: AnimationPlayOptions<TParent>,
+        autoRelease: boolean,
+        what: 'play' | 'prepare',
+    ): PerseonPlayback {
         if (this._destroyed) {
             throw new Error('PerseonAnimation - cannot play a destroyed animation')
         }
         // Before the pool is touched: a rejected value leaves everything as it was.
+        const seed = playSeedOf(options.seed, `${what}({ seed })`, this._data.sources.diagnostics)
         const paramValues = options.params !== undefined ? this._validateParams(options.params) : undefined
         const transformX = finiteOffset(options.transform?.x ?? 0, 'transform.x')
         const transformY = finiteOffset(options.transform?.y ?? 0, 'transform.y')
         const timeScale = options.timeScale === undefined ? undefined : validTimeScale(options.timeScale)
-
-        // Consumed with or without `seed`, so the plays without one keep their sequence.
-        const derived = this._nextPlaybackSeed()
-        const seed = options.seed !== undefined ? options.seed : derived
 
         // Idle entries are not trusted blindly: an instance destroyed in the pool is skipped.
         let instance = this._idle.pop()
@@ -393,8 +403,7 @@ export class PerseonAnimation<TParent = unknown> {
             instance = this._idle.pop()
         }
         if (instance) {
-            // A fresh seed for the reuse: a session begins from the instance's
-            // seed, so without this the pool would replay one explosion forever.
+            // The seed of this play, not of the last one: `options.seed` when it is one, or else the animation's.
             instance.reseed(seed)
         } else {
             instance = this._buildInstance(seed)
@@ -423,7 +432,10 @@ export class PerseonAnimation<TParent = unknown> {
             // handle: an instance being prepared has no overlay, so there is no substituted strategy to drop.
             if (options.params !== undefined && paramValues !== undefined) {
                 let index = 0
-                for (const id in options.params) instance.pinLocal(id, paramValues[index++], true)
+                for (const id in options.params) {
+                    const value = paramValues[index++]
+                    if (!Number.isNaN(value)) instance.pinLocal(id, value, true)
+                }
             }
         } catch (error) {
             this._reclaim(instance)
@@ -488,25 +500,9 @@ export class PerseonAnimation<TParent = unknown> {
     }
 
     /**
-     * The seed for the next play, derived from the animation's own and consumed
-     * whether the playback is built or reused.
-     *
-     * Sharing the animation seed verbatim would make every explosion the same
-     * explosion, which is the correlation `deriveEmitterSeed` already avoids one
-     * level down. An unseeded animation stays unseeded: its playbacks each draw
-     * their own random seed, which is what "unseeded" means.
-     * @internal
-     */
-    protected _nextPlaybackSeed(): number | undefined {
-        const seed = this._data.options.randomness?.seed
-        const ordinal = this._played++
-        if (seed === undefined) return undefined
-        return SeededRNG.deriveSeed(seed, String(ordinal))
-    }
-
-    /**
-     * Throw a `PerseonConfigError` for an id of `params` that is not a local, or a value it rejects.
-     * @returns the value each one pins its local at, in their order.
+     * Throw a `PerseonConfigError` for an id of `params` that is not a local, or a value that is not finite.
+     * @returns the value each one pins its local at, in their order; `NaN` for one its local cannot take
+     * (`localValueOf` told it), which pins nothing.
      * @internal
      */
     protected _validateParams(params: Record<string, number | string>): number[] {
@@ -514,7 +510,8 @@ export class PerseonAnimation<TParent = unknown> {
         const values: number[] = []
         for (const id in params) {
             const declaration = localDeclarationOf(id, this._data.options)
-            values.push(localValueOf(declaration, localDomainOf(declaration), params[id], diagnostics))
+            const value = localValueOf(declaration, customValueBoundsOf(declaration), params[id], diagnostics)
+            values.push(value === undefined ? Number.NaN : value)
         }
         return values
     }

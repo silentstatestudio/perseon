@@ -172,7 +172,9 @@ describe('a lifecycle operation asked from a listener of the instance own tick',
         const playback = stage.play()
         const fired = onDeath(playback, (pb) => pb.reset())
 
-        expect(() => stage.pump(20, 12)).not.toThrow()
+        // The burst is born in tick 1 and dies in tick 5; the session begun again at its end bursts in tick 6 and
+        // dies in tick 10, and the third one bursts in tick 11.
+        expect(() => stage.pump(20, 10)).not.toThrow()
 
         // Before, the reset left the session stopped: five deaths, `isRunning` false, and a start(true)
         // before five were born again. Now each reset begins the session again, like stop() then start().
@@ -193,7 +195,8 @@ describe('a lifecycle operation asked from a listener of the instance own tick',
             pb.start(true)
         })
 
-        expect(() => stage.pump(20, 12)).not.toThrow()
+        // Deaths in ticks 5 and 10, as for reset() above.
+        expect(() => stage.pump(20, 10)).not.toThrow()
 
         // The `stop+start-inside-onDeath` case: the session restarted at the end of the
         // first tick of deaths ran its own five before the pumps ran out.
@@ -730,7 +733,9 @@ describe('what waits for the end of the tick', () => {
                 repeating: true,
                 simulateTime: 0.05,
                 onInit: () => {
-                    if (!armed.on) return
+                    // The births of the tick of the death come after it, past 0.1 s: only those of the restart's
+                    // warm-up, within its 0.05 s, ask for 9.
+                    if (!armed.on || (ref.target?.elapsedTotal ?? 0) > 0.06) return
                     armed.on = false
                     ref.target?.param('k').set(9)
                 },

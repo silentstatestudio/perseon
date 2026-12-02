@@ -2,8 +2,8 @@ import type { Ticker as PixiTicker } from 'pixi.js'
 import type { ITicker } from '../core/rendering'
 
 /**
- * Adapts a PixiJS v7 `Ticker` to the engine-facing `ITicker` interface.
- * In v7 the ticker callback receives `dt` (delta time in frames at 60fps),
+ * Adapts a PixiJS 6 or 7 `Ticker` to the engine-facing `ITicker` interface.
+ * In 6 and 7 the ticker callback receives `dt` (delta time in frames at 60fps),
  * not milliseconds. We read `ticker.deltaMS` from the closure to feed the
  * engine its expected ms-based delta.
  */

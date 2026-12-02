@@ -1,4 +1,4 @@
-// What a host writes against the built package (`npm run test:consumer`): the six entry points
+// What a host writes against the built package (`npm run test:consumer`): the entry points
 // resolved through `package.json#exports`, in strict mode and with the declarations checked
 // (`skipLibCheck: false`), which is what a consumer that does not skip them runs.
 import {
@@ -20,6 +20,8 @@ import type { Container } from 'pixi.js'
 import { Perseon, PerseonPlayback as PixiPerseonPlayback } from '@silentstatestudio/perseon/pixi-v8'
 import type { ITicker, LocalParameterHandle } from '@silentstatestudio/perseon/pixi-v8'
 import { Perseon as PerseonV7 } from '@silentstatestudio/perseon/pixi-v7'
+import { Perseon as PhaserPerseon } from '@silentstatestudio/perseon/phaser'
+import type { PhaserSceneLike } from '@silentstatestudio/perseon/phaser'
 import {
     MAX_PARAMETER_VALUE,
     OPTION_PATH_CATALOG,
@@ -96,6 +98,10 @@ const problems: readonly AnimationValidationIssue[] = checked.ok ? checked.warni
 const loadable: ParticleAnimationOptions | undefined = checked.ok ? checked.animation : undefined
 const needed: readonly string[] = checked.ok ? checked.textures : []
 export const validated = [problems.map((issue) => `${issue.path}: ${issue.message}`), loadable, needed]
+
+// The Phaser entry, with no Phaser installed for it: its declarations describe the scene with interfaces of their own.
+declare const scene: PhaserSceneLike
+export const onPhaser = new PhaserPerseon({ scene }).createAnimation(options).play({ parent: scene })
 
 export const typed = [handle, isPlayback, ticker, stage, byHandWithTicker, pooled, unpooled]
 export const used = [PerseonIntegration, PerseonPlayback, parseAnimationOptions, PerseonV7, MAX_PARAMETER_VALUE]

@@ -22,7 +22,7 @@ import { ParameterSampler } from '../ParameterSampler'
 import { ParameterTypeChecker } from '../ParameterTypeChecker'
 import { particleParameterSanitizer } from '../parameterValidation'
 import { compileCurveEvaluator } from '../curveEvaluator'
-import { fieldWriter, type ParticleNumericField } from '../fieldWriters'
+import { fieldCopier, fieldWriter, type ParticleNumericField } from '../fieldWriters'
 import { requireSlot } from '../programLayout'
 import { compileRandomValueList } from './lists'
 import { compileParticleSource, compileScopeSource, type LinkedSources } from '../sourceAccessors'
@@ -176,33 +176,44 @@ export function compileParticleModifier(
     return { blend, strength, evaluateSource }
 }
 
+/** An ordered modifier stack applied to `value`, the value before the stack: it gives the value after. */
+export type ModifierStack = (value: number, p: ParticleItem, ctx: ParticleProgramContext) => number
+
 /**
- * Applies an ordered modifier stack to `base`. Each step takes the previous
+ * Compiles an ordered, non-empty modifier stack. Each step takes the previous
  * value as `v`; `k` = strength, `s` = source sample:
  *   add:      v = v + k * s
  *   multiply: v = v * (1 + k * (s - 1))
+ *
+ * One operation per modifier, with its blend and strength chosen here, each
+ * handing its result on to the next: with a single loop over the modifiers that
+ * read the blend and the strength of each on every step, a scene whose every
+ * field has a stack of two or three took 1.5 to 1.7 times as long a step (measured).
  */
-export function applyModifierStack(
-    base: number,
-    modifiers: {
-        blend: ParameterModifier['blend']
-        strength: number
-        evaluateSource: ParticleEvaluator
-    }[],
-    p: ParticleItem,
-    ctx: ParticleProgramContext,
-): number {
-    let value = base
-    for (let i = 0; i < modifiers.length; i++) {
-        const modifier = modifiers[i]
-        const sourceValue = modifier.evaluateSource(p, ctx)
-        if (modifier.blend === 'add') {
-            value = value + modifier.strength * sourceValue
-        } else {
-            value = value * (1 + modifier.strength * (sourceValue - 1))
-        }
+export function compileModifierStack(
+    modifiers: ParameterModifier[],
+    node: string,
+    setters: CompiledParticleParameters,
+): ModifierStack {
+    // Compiled in the order of the stack: the clock slots and the noise salts follow it.
+    const compiled = modifiers.map((modifier, index) => compileParticleModifier(modifier, setters, `${node}#${index}`))
+    let stack: ModifierStack | null = null
+    for (let i = compiled.length - 1; i >= 0; i--) {
+        const { blend, strength, evaluateSource } = compiled[i]
+        const rest = stack as ModifierStack | null
+        stack =
+            blend === 'add'
+                ? (value, p, ctx) => {
+                      const next = value + strength * evaluateSource(p, ctx)
+                      return rest === null ? next : rest(next, p, ctx)
+                  }
+                : (value, p, ctx) => {
+                      const next = value * (1 + strength * (evaluateSource(p, ctx) - 1))
+                      return rest === null ? next : rest(next, p, ctx)
+                  }
     }
-    return value
+    if (stack === null) throw new Error(`compileModifierStack: '${node}' has no modifier`)
+    return stack
 }
 
 /**
@@ -223,25 +234,21 @@ export function compileModulatedNumber(
     spawn: ParticleSpawnOp | null
     evaluate: ParticleEvaluator
 } {
-    const compiledModifiers = modifiers.map((modifier, index) =>
-        compileParticleModifier(modifier, setters, `${node}#${index}`),
-    )
+    const stack = compileModifierStack(modifiers, node, setters)
 
     if (ParameterTypeChecker.isParameterLinkRelation(base)) {
         const baseFunc = compileLinkedParameter(base as ParameterLinkRelation, setters.sources)
         return {
             spawn: null,
-            evaluate: (p, ctx) => applyModifierStack(baseFunc(p, ctx), compiledModifiers, p, ctx),
+            evaluate: (p, ctx) => stack(baseFunc(p, ctx), p, ctx),
         }
     }
 
-    const baseGen = compileNonLinkedSpawnNumber(base, setters, node)
+    const baseDraw = compileSpawnDraw(base, setters, node)
     const slot = requireSlot(setters.layout, node, 'base')
     return {
-        spawn: (p, ctx) => {
-            p['mem'][slot] = typeof baseGen === 'function' ? baseGen(ctx.rng, ctx.listState) : baseGen
-        },
-        evaluate: (p, ctx) => applyModifierStack(p['mem'][slot], compiledModifiers, p, ctx),
+        spawn: spawnToSlot(baseDraw, slot),
+        evaluate: (p, ctx) => stack(p['mem'][slot], p, ctx),
     }
 }
 
@@ -275,8 +282,7 @@ export function compileComposedNumber(
     setters: CompiledParticleParameters,
 ): ComposedLevel {
     const { base, modifiers } = resolveModulated(value)
-    const compiledModifiers =
-        modifiers?.map((modifier, index) => compileParticleModifier(modifier, setters, `${node}#${index}`)) ?? null
+    const stack = modifiers === null ? null : compileModifierStack(modifiers, node, setters)
 
     const { read: readBase, spawn: spawnBase } = compileLevelBase(base, node, setters)
     setters.onSpawnSetters.push((p, ctx) => {
@@ -284,11 +290,11 @@ export function compileComposedNumber(
         for (let i = 0; i < accumulators.length; i++) p['mem'][accumulators[i]] = 0
     })
 
-    if (compiledModifiers === null) {
+    if (stack === null) {
         return { compose: (p, ctx, accumulated) => readBase(p, ctx) + accumulated, stackless: true }
     }
     return {
-        compose: (p, ctx, accumulated) => applyModifierStack(readBase(p, ctx) + accumulated, compiledModifiers, p, ctx),
+        compose: (p, ctx, accumulated) => stack(readBase(p, ctx) + accumulated, p, ctx),
         stackless: false,
     }
 }
@@ -307,19 +313,32 @@ export function compileLevelBase(
     if (ParameterTypeChecker.isParameterLinkRelation(base)) {
         return { read: compileLinkedParameter(base as ParameterLinkRelation, setters.sources), spawn: null }
     }
-    const baseGen = compileNonLinkedSpawnNumber(base, setters, node)
+    const baseDraw = compileSpawnDraw(base, setters, node)
     const slot = requireSlot(setters.layout, node, 'base')
-    return {
-        read: (p) => p['mem'][slot],
-        spawn: (p, ctx) => {
-            p['mem'][slot] = typeof baseGen === 'function' ? baseGen(ctx.rng, ctx.listState) : baseGen
-        },
-    }
+    return { read: (p) => p['mem'][slot], spawn: spawnToSlot(baseDraw, slot) }
 }
 
 /** A level that composes over the level below it, and the slot of its accumulator. */
 export interface ComposedScalar extends ComposedLevel {
     readonly accumulator: number
+}
+
+/**
+ * Writes into `out[at]` what a composed level gives with its accumulator as it stands: `stack(base +
+ * accumulator)`. Rotation, scale and alpha take from it the velocity a composed level starts its first step
+ * with. Through a buffer, not as a return value: a number returned by a call the JavaScript engine does not
+ * inline is boxed, and that call, run once in a particle's life, is not inlined (measured with particles born
+ * and dying every few steps: writing the field from the return value added one box per birth and composed
+ * velocity, 1 to 3 bytes per particle and step).
+ */
+export function composeInto(
+    level: ComposedScalar,
+    p: ParticleItem,
+    ctx: ParticleProgramContext,
+    out: Float64Array,
+    at: number,
+): void {
+    out[at] = level.compose(p, ctx, p['mem'][level.accumulator])
 }
 
 /**
@@ -362,6 +381,89 @@ export function compileNonLinkedSpawnNumber(
 }
 
 /**
+ * A number drawn at a birth, written into `out[at]` instead of returned. A fractional number that crosses a
+ * call the JavaScript engine does not inline, as an argument or as a return value, is boxed (16 B), and the
+ * calls of a birth's operations are not inlined; a typed array stores it without boxing. `out` is the
+ * particle's `mem` for a value kept in a slot of it, or a buffer of the operation's own, read right after.
+ */
+export type SpawnDraw = (rng: SeededRNG, state: RandomListState, out: Float64Array, at: number) => void
+
+/**
+ * `compileNonLinkedSpawnNumber` as a `SpawnDraw`: the same draws, from the same generator and in the same
+ * order, so the same numbers. A Fixed value, and a range with nothing between its bounds, stay a number.
+ */
+export function compileSpawnDraw(
+    value: SpawnNumber,
+    slots: RandomListSlotAllocator,
+    node?: string,
+): SpawnDraw | number {
+    if (ParameterTypeChecker.isRandomValueList(value)) {
+        const pick = compileRandomValueList(value as RandomValueList<number>, slots, node)
+        return (rng, state, out, at) => {
+            out[at] = pick(rng, state)
+        }
+    }
+    if (ParameterTypeChecker.isRandomValueRange(value)) {
+        // `randomValueFromRange`, written out: each kind of range draws in a function of its own, which calls no
+        // sampler that would hand the number back (a single wrapper over the samplers boxed it as soon as one
+        // process drew from two kinds of range).
+        const { min, max } = value as RandomValueRange
+        const span = max - min
+        if (span === 0) return min
+        const density = ParameterSampler.densityOf(value as RandomValueRange)
+        if (density === null) {
+            return (rng, _state, out, at) => {
+                out[at] = rng.next() * span + min
+            }
+        }
+        const { xs, cdf } = density
+        return (rng, _state, out, at) => {
+            out[at] = ParameterSampler.sampleDensity(xs, cdf, rng.next()) * span + min
+        }
+    }
+    return value as number
+}
+
+/** The birth operation that writes `draw` into the slot `slot` of the particle's `mem`. */
+export function spawnToSlot(draw: SpawnDraw | number, slot: number): ParticleSpawnOp {
+    if (typeof draw === 'number') {
+        return (p) => {
+            p['mem'][slot] = draw
+        }
+    }
+    return (p, ctx) => draw(ctx.rng, ctx.listState, p['mem'], slot)
+}
+
+/**
+ * The birth operation that writes `draw` into `field` and, if given, the same number into `second` too (the
+ * two axes of a uniform scale, of a maximum velocity).
+ */
+export function spawnToFields(
+    draw: SpawnDraw | number,
+    field: ParticleNumericField,
+    second: ParticleNumericField | null = null,
+): ParticleSpawnOp {
+    if (typeof draw === 'number') {
+        // Already boxed where the closure keeps it: handing it on boxes nothing.
+        const write = fieldWriter(field)
+        const writeSecond = second === null ? null : fieldWriter(second)
+        return (p) => {
+            write(p, draw)
+            if (writeSecond !== null) writeSecond(p, draw)
+        }
+    }
+    const copy = fieldCopier(field)
+    const copySecond = second === null ? null : fieldCopier(second)
+    // The operation's own buffer, read right after the draw: never kept from one birth to the next.
+    const drawn = new Float64Array(1)
+    return (p, ctx) => {
+        draw(ctx.rng, ctx.listState, drawn, 0)
+        copy(p, drawn, 0)
+        if (copySecond !== null) copySecond(p, drawn, 0)
+    }
+}
+
+/**
  * Compiles a SpawnNumber into either a spawn-time setter (for fixed/range/list)
  * or an update-time setter (for linked) that writes to a particle field through
  * its writer, picked here once. `node` is the path of the value in the layer's
@@ -382,11 +484,11 @@ export function compileSpawnNumberToParticleField(
         if (compiled.spawn) onSpawnSetters.push(compiled.spawn)
         if (MODULATED_CLAMPED_FIELDS.has(fieldName)) {
             const sanitize = particleParameterSanitizer(fieldName)
-            liveSetters.set(node, (p, _dt, ctx) => {
+            liveSetters.set(node, (p, ctx) => {
                 write(p, sanitize(evaluate(p, ctx)))
             })
         } else {
-            liveSetters.set(node, (p, _dt, ctx) => {
+            liveSetters.set(node, (p, ctx) => {
                 write(p, evaluate(p, ctx))
             })
         }
@@ -396,14 +498,11 @@ export function compileSpawnNumberToParticleField(
 
     if (ParameterTypeChecker.isParameterLinkRelation(value)) {
         const linkedFunc = compileLinkedParameter(value as ParameterLinkRelation, setters.sources)
-        liveSetters.set(node, (p, _dt, ctx) => {
+        liveSetters.set(node, (p, ctx) => {
             write(p, linkedFunc(p, ctx))
         })
     } else {
-        const compiled = compileNonLinkedSpawnNumber(value, setters, node)
-        onSpawnSetters.push((p, ctx) => {
-            write(p, typeof compiled === 'function' ? compiled(ctx.rng, ctx.listState) : compiled)
-        })
+        onSpawnSetters.push(spawnToFields(compileSpawnDraw(value, setters, node), fieldName))
     }
 }
 

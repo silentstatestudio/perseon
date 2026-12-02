@@ -8,6 +8,9 @@ import type { PerseonPlayback } from '../core/simulation/PerseonPlayback'
 export const status: Status = 'changed'
 
 // Five particles born together, dead together after 0.1 s: five `onDeath` in one tick.
+// Timeline at 20 ms a frame: the burst is born on frame 1 with an age of 20 ms, and a particle is not drawn on
+// the frame in which it completes its life (it is 0.02 × 5 = 0.1 s old at the end of frame 5), so it is on
+// screen on frames 1 to 4 and dies, with its five `onDeath`, on frame 5.
 const config = (simulateTime?: number) =>
     animation({
         events: ['gone'],
@@ -82,11 +85,21 @@ describe('[D25] lifecycle operations from a listener apply at the end of the tic
 
         // formerly: isRunning false (reset() left the session stopped) and a start(true) was needed for
         // five to be born. Now it begins again and keeps running: the burst is reborn and, when it dies, restarts again.
+        // formerly: 0 alive after the 12 pumps (a particle was still drawn on the frame it completed its life, so a
+        // burst lasted 6 frames: born on 1, 7, 13). Now it lasts 5: the deaths are on frames 5 and 10 and the burst
+        // born on frame 11 is alive on frame 12.
         expect(playback.isRunning).toBe(true)
-        expect(stage.snapshot().particles).toHaveLength(0)
-        stage.pump(20, 1)
         expect(stage.snapshot().particles).toHaveLength(5)
         expect(sharedLive(stage)).toBe(0)
+
+        // The death frame itself: nothing alive, the session begun again, and five born on the next frame.
+        const again = dieInside((pb) => pb.reset())
+        again.stage.pump(20, 5)
+        expect(again.playback.isRunning).toBe(true)
+        expect(again.stage.snapshot().particles).toHaveLength(0)
+        again.stage.pump(20, 1)
+        expect(again.stage.snapshot().particles).toHaveLength(5)
+        expect(sharedLive(again.stage)).toBe(0)
     })
 
     test('[D25] stop() then start() inside onDeath does not throw: ten deaths in all, running, no object shared', () => {
@@ -100,9 +113,11 @@ describe('[D25] lifecycle operations from a listener apply at the end of the tic
 
         expect(pump).not.toThrow()
 
+        // formerly: 0 alive (the deaths were on frames 6 and 12). Now the deaths are on frames 5 and 10 (ten
+        // `onDeath` in all) and the burst restarted on frame 10 is born on 11 and alive on frame 12.
         expect(fired).toBe(10)
         expect(playback.isRunning).toBe(true)
-        expect(stage.snapshot().particles).toHaveLength(0)
+        expect(stage.snapshot().particles).toHaveLength(5)
         expect(sharedLive(stage)).toBe(0)
     })
 

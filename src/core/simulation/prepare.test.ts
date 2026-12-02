@@ -16,7 +16,7 @@ import type { ParticleAnimationOptions } from '../types'
  *    warm-up), so what was customized in between is already there. `play(options)` is
  *    `prepare(options).start(options.emit ?? true)`.
  *  - `params` weigh more than the template's defaults (`set` on top of the copy).
- *  - `play({ seed })` replaces the seed the animation derives for that play.
+ *  - `play({ seed })` replaces, for that play, the animation's seed.
  *
  * Left out: `timeScale` (covered in `timeScale.test.ts` and `poolReturn.test.ts`). The acceptance scenario with coins uses `transform` in the
  * options (the origin of the emission is the pickup, the node stays at 0, 0) and `on`:
@@ -355,9 +355,11 @@ describe('what is customized between prepare and start is there when the session
     })
 })
 
-// ── The seed keeps its ordinal ──────────────────────────────────────────────
+// ── The seed of one play ────────────────────────────────────────────────────
 
-describe('play({ seed }) keeps the ordinal of the plays', () => {
+// A play without `seed` runs on the animation's seed, and one with `seed`
+// changes that play alone.
+describe('play({ seed }) changes that play alone', () => {
     const noisy = (): ParticleAnimationOptions =>
         animation({
             emitters: [
@@ -369,21 +371,22 @@ describe('play({ seed }) keeps the ordinal of the plays', () => {
             ],
         })
 
-    test('a play with seed still takes its ordinal: the plays without one keep the seeds they derive', () => {
+    test('the plays without seed run on the animation seed, the one with seed on its own', () => {
         const seeded = (): ParticleAnimationOptions => ({ ...noisy(), randomness: { seed: 3 } })
         const withSeed = stageOf(seeded())
-        const without = stageOf(seeded())
+        const other = stageOf(seeded())
 
         withSeed.animation.play({ parent: WORLD })
         withSeed.animation.play({ parent: WORLD, seed: 99 })
         withSeed.animation.play({ parent: WORLD })
-        ;[0, 1, 2].forEach(() => without.animation.play({ parent: WORLD }))
-        const third = bornByRoot(withSeed, 6)[2]
-        const plain = bornByRoot(without, 6)
+        other.animation.play({ parent: WORLD, seed: 99 })
+        const born = bornByRoot(withSeed, 6)
+        const elsewhere = bornByRoot(other, 6)
 
-        expect(third.length).toBeGreaterThan(3)
-        expect(third.slice(0, 4)).toEqual(plain[2].slice(0, 4))
-        expect(third.slice(0, 4)).not.toEqual(plain[1].slice(0, 4))
+        expect(born[0].length).toBeGreaterThan(3)
+        expect(born[2].slice(0, 4)).toEqual(born[0].slice(0, 4))
+        expect(born[1].slice(0, 4)).not.toEqual(born[0].slice(0, 4))
+        expect(born[1].slice(0, 4)).toEqual(elsewhere[0].slice(0, 4))
     })
 })
 

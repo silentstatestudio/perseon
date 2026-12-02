@@ -11,8 +11,7 @@ import type {
     PolygonArea,
     ColorGradientSegment,
 } from '../types'
-import { rotatePoint, triangulatePolygon } from '../utils/geometry'
-import { clamp } from '../utils'
+import { triangulatePolygon } from '../utils/geometry'
 import type { SeededRNG } from '../utils/SeededRNG'
 import { compileCurveEvaluator } from './curveEvaluator'
 
@@ -69,10 +68,20 @@ export class ParameterSampler {
             return () => rangeMin
         }
 
-        if (!range.distribution || range.distribution.points.length < 2) {
-            // No distribution curve: uniform distribution.
-            return (rng) => rng.next() * rangeSpan + rangeMin
-        }
+        const density = ParameterSampler.densityOf(range)
+        // No distribution curve: uniform distribution.
+        if (density === null) return (rng) => rng.next() * rangeSpan + rangeMin
+
+        const { xs, cdf } = density
+        return (rng) => ParameterSampler.sampleDensity(xs, cdf, rng.next()) * rangeSpan + rangeMin
+    }
+
+    /**
+     * The table a range's `distribution` is drawn through: the curve's cumulative density, normalized, at
+     * `xs`. `null` when the range draws uniformly: no curve, fewer than two points, or no area under it.
+     */
+    public static densityOf(range: RandomValueRange): { xs: Float64Array; cdf: Float64Array } | null {
+        if (!range.distribution || range.distribution.points.length < 2) return null
 
         const evaluateCurve = compileCurveEvaluator(range.distribution)
         const xs = new Float64Array(DENSITY_CDF_SAMPLE_COUNT + 1)
@@ -92,39 +101,37 @@ export class ParameterSampler {
             previousDensity = density
         }
 
-        if (area <= MIN_DENSITY_AREA) {
-            return (rng) => rng.next() * rangeSpan + rangeMin
-        }
+        if (area <= MIN_DENSITY_AREA) return null
 
         for (let index = 1; index < cdf.length; index++) {
             cdf[index] /= area
         }
         cdf[cdf.length - 1] = 1
 
-        return (rng) => {
-            const random = rng.next()
-            let left = 0
-            let right = cdf.length - 1
+        return { xs, cdf }
+    }
 
-            while (left < right) {
-                const mid = (left + right) >>> 1
-                if (cdf[mid] < random) {
-                    left = mid + 1
-                } else {
-                    right = mid
-                }
+    /** Where in [0, 1] the uniform draw `random` falls through a `densityOf` table. */
+    public static sampleDensity(xs: Float64Array, cdf: Float64Array, random: number): number {
+        let left = 0
+        let right = cdf.length - 1
+
+        while (left < right) {
+            const mid = (left + right) >>> 1
+            if (cdf[mid] < random) {
+                left = mid + 1
+            } else {
+                right = mid
             }
-
-            const upperIndex = left
-            const lowerIndex = Math.max(0, upperIndex - 1)
-            const lowerCdf = cdf[lowerIndex]
-            const upperCdf = cdf[upperIndex]
-            const cdfSpan = upperCdf - lowerCdf
-            const amount = cdfSpan > 0 ? (random - lowerCdf) / cdfSpan : 0
-            const normalizedValue = xs[lowerIndex] + (xs[upperIndex] - xs[lowerIndex]) * amount
-
-            return normalizedValue * rangeSpan + rangeMin
         }
+
+        const upperIndex = left
+        const lowerIndex = Math.max(0, upperIndex - 1)
+        const lowerCdf = cdf[lowerIndex]
+        const upperCdf = cdf[upperIndex]
+        const cdfSpan = upperCdf - lowerCdf
+        const amount = cdfSpan > 0 ? (random - lowerCdf) / cdfSpan : 0
+        return xs[lowerIndex] + (xs[upperIndex] - xs[lowerIndex]) * amount
     }
 
     public static itemFromOrderedList<T>(list: CompiledRandomValueList<T>, state: RandomListState): T {
@@ -149,12 +156,16 @@ export class ParameterSampler {
             throw new Error('Cannot select item from empty list')
         }
 
+        // Reserved once per list, not on every refill: the keys are read only while the bag is sorted, within
+        // the call, so the playbacks that share this compiled list can share them too.
+        const keys = new Float64Array(list.values.length)
+        const byKey = (a: number, b: number) => keys[a] - keys[b]
+
         return (rng, state) => {
             const bag = (state[list.stateSlot] ??= [])
 
             if (bag.length === 0) {
                 const numItems = list.values.length
-                const keys = new Float64Array(numItems)
 
                 // Generates Keys and Indexes
                 for (let i = 0; i < numItems; i++) {
@@ -163,7 +174,8 @@ export class ParameterSampler {
                 }
 
                 // Sort indices based on keys (ascending so pop() yields highest key first)
-                bag.sort((a, b) => keys[a] - keys[b])
+                if (numItems <= SHUFFLE_INSERTION_SORT_MAX) sortByKeyInPlace(bag, keys)
+                else bag.sort(byKey)
             }
 
             // Select and consume next item from the shuffle list
@@ -196,113 +208,124 @@ export class ParameterSampler {
         }
     }
 
-    public static samplePositionFromRectangleArea(options: RectangleArea): (rng: SeededRNG) => PointValue {
+    /**
+     * Each area sampler writes the point it draws into `out` (x at 0, y at 1), so a birth allocates nothing: a
+     * typed array stores its numbers without boxing them. The caller owns `out` and reads it before the next call.
+     */
+    public static samplePositionFromRectangleArea(options: RectangleArea): (rng: SeededRNG, out: Float64Array) => void {
         const halfWidth = options.width / 2
         const halfHeight = options.height / 2
         const rotation = options.rotation ?? 0
+        const cos = Math.cos(rotation)
+        const sin = Math.sin(rotation)
+        const centerX = options.center.x
+        const centerY = options.center.y
+        const spanX = halfWidth - -halfWidth
+        const spanY = halfHeight - -halfHeight
 
-        return (rng) => {
-            const localPoint = {
-                x: this.randomFromRange([-halfWidth, halfWidth], rng),
-                y: this.randomFromRange([-halfHeight, halfHeight], rng),
+        // Two draws, x then y: the same two a `randomFromRange` of each axis makes.
+        if (rotation === 0) {
+            return (rng, out) => {
+                out[0] = centerX + (rng.next() * spanX + -halfWidth)
+                out[1] = centerY + (rng.next() * spanY + -halfHeight)
             }
-
-            if (rotation !== 0) {
-                const rotated = rotatePoint(localPoint, rotation)
-                return {
-                    x: options.center.x + rotated.x,
-                    y: options.center.y + rotated.y,
-                }
-            }
-
-            return {
-                x: options.center.x + localPoint.x,
-                y: options.center.y + localPoint.y,
-            }
+        }
+        return (rng, out) => {
+            const localX = rng.next() * spanX + -halfWidth
+            const localY = rng.next() * spanY + -halfHeight
+            out[0] = centerX + (localX * cos - localY * sin)
+            out[1] = centerY + (localX * sin + localY * cos)
         }
     }
 
-    public static samplePositionFromCircleArea(options: CircleArea): (rng: SeededRNG) => PointValue {
-        return (rng) => {
+    public static samplePositionFromCircleArea(options: CircleArea): (rng: SeededRNG, out: Float64Array) => void {
+        const centerX = options.center.x
+        const centerY = options.center.y
+        const maxRadius = options.radius
+        return (rng, out) => {
             const angle = rng.next() * 2 * Math.PI
-            const radius = Math.sqrt(rng.next()) * options.radius // sqrt for uniform distribution
-            return {
-                x: options.center.x + radius * Math.cos(angle),
-                y: options.center.y + radius * Math.sin(angle),
-            }
+            const radius = Math.sqrt(rng.next()) * maxRadius // sqrt for uniform distribution
+            out[0] = centerX + radius * Math.cos(angle)
+            out[1] = centerY + radius * Math.sin(angle)
         }
     }
 
-    public static samplePositionFromRingArea(options: RingArea): (rng: SeededRNG) => PointValue {
-        return (rng) => {
+    public static samplePositionFromRingArea(options: RingArea): (rng: SeededRNG, out: Float64Array) => void {
+        const centerX = options.center.x
+        const centerY = options.center.y
+        const innerSquared = options.innerRadius ** 2
+        const spanSquared = options.outerRadius ** 2 - options.innerRadius ** 2
+        return (rng, out) => {
             const angle = rng.next() * 2 * Math.PI
-            const radius = Math.sqrt(
-                rng.next() * (options.outerRadius ** 2 - options.innerRadius ** 2) + options.innerRadius ** 2,
-            )
-            return {
-                x: options.center.x + radius * Math.cos(angle),
-                y: options.center.y + radius * Math.sin(angle),
-            }
+            const radius = Math.sqrt(rng.next() * spanSquared + innerSquared)
+            out[0] = centerX + radius * Math.cos(angle)
+            out[1] = centerY + radius * Math.sin(angle)
         }
     }
 
-    public static samplePositionFromCapsuleArea(options: CapsuleArea): (rng: SeededRNG) => PointValue {
+    public static samplePositionFromCapsuleArea(options: CapsuleArea): (rng: SeededRNG, out: Float64Array) => void {
         const rotation = options.rotation ?? 0
-        const segmentLength = Math.max(0, options.length - options.radius * 2)
-        const rectangleArea = segmentLength * options.radius * 2
-        const circleArea = Math.PI * options.radius * options.radius
+        const cos = Math.cos(rotation)
+        const sin = Math.sin(rotation)
+        const centerX = options.center.x
+        const centerY = options.center.y
+        const radius = options.radius
+        const halfLength = options.length / 2
+        const segmentLength = Math.max(0, options.length - radius * 2)
+        const rectangleArea = segmentLength * radius * 2
+        const circleArea = Math.PI * radius * radius
         const totalArea = rectangleArea + circleArea
 
-        return (rng) => {
-            let localPoint: PointValue
+        return (rng, out) => {
+            let localX: number
+            let localY: number
 
-            if (options.radius <= 0) {
-                localPoint = {
-                    x: this.randomFromRange([-options.length / 2, options.length / 2], rng),
-                    y: 0,
-                }
+            if (radius <= 0) {
+                localX = rng.next() * (halfLength - -halfLength) + -halfLength
+                localY = 0
             } else if (totalArea > 0 && rng.next() < rectangleArea / totalArea) {
-                localPoint = {
-                    x: this.randomFromRange([-segmentLength / 2, segmentLength / 2], rng),
-                    y: this.randomFromRange([-options.radius, options.radius], rng),
-                }
+                localX = rng.next() * (segmentLength / 2 - -segmentLength / 2) + -segmentLength / 2
+                localY = rng.next() * (radius - -radius) + -radius
             } else {
                 const angle = rng.next() * 2 * Math.PI
-                const radiusOffset = Math.sqrt(rng.next()) * options.radius // sqrt for uniform distribution
+                const radiusOffset = Math.sqrt(rng.next()) * radius // sqrt for uniform distribution
                 const diskOffsetX = radiusOffset * Math.cos(angle)
                 const diskOffsetY = radiusOffset * Math.sin(angle)
                 const capCenterX = diskOffsetX >= 0 ? segmentLength / 2 : -segmentLength / 2
 
-                localPoint = {
-                    x: capCenterX + diskOffsetX,
-                    y: diskOffsetY,
-                }
+                localX = capCenterX + diskOffsetX
+                localY = diskOffsetY
             }
 
             if (rotation !== 0) {
-                const rotatedLocal = rotatePoint(localPoint, rotation)
-                return {
-                    x: options.center.x + rotatedLocal.x,
-                    y: options.center.y + rotatedLocal.y,
-                }
-            }
-
-            return {
-                x: options.center.x + localPoint.x,
-                y: options.center.y + localPoint.y,
+                out[0] = centerX + (localX * cos - localY * sin)
+                out[1] = centerY + (localX * sin + localY * cos)
+            } else {
+                out[0] = centerX + localX
+                out[1] = centerY + localY
             }
         }
     }
 
-    public static samplePositionFromPolygonArea(options: PolygonArea): (rng: SeededRNG) => PointValue {
+    public static samplePositionFromPolygonArea(options: PolygonArea): (rng: SeededRNG, out: Float64Array) => void {
         const pts = options.points
-        if (pts.length < 3) return () => ({ ...(pts[0] ?? { x: 0, y: 0 }) })
+        if (pts.length < 3) {
+            const only = pts[0] ?? { x: 0, y: 0 }
+            return (_rng, out) => {
+                out[0] = only.x
+                out[1] = only.y
+            }
+        }
 
         const triangles = triangulatePolygon(pts)
 
         // Validate triangulation result
         if (triangles.length === 0) {
-            return () => pts[0] ?? { x: 0, y: 0 }
+            const first = pts[0] ?? { x: 0, y: 0 }
+            return (_rng, out) => {
+                out[0] = first.x
+                out[1] = first.y
+            }
         }
 
         // Precompute cumulative areas for weighted triangle selection
@@ -314,7 +337,7 @@ export class ParameterSampler {
             cumulative[i] = totalArea
         }
 
-        return (rng) => {
+        return (rng, out) => {
             // Pick triangle weighted by area (binary search)
             const r = rng.next() * totalArea
             let lo = 0,
@@ -334,10 +357,8 @@ export class ParameterSampler {
                 r2 = 1 - r2
             }
 
-            return {
-                x: a.x + r1 * (b.x - a.x) + r2 * (c.x - a.x),
-                y: a.y + r1 * (b.y - a.y) + r2 * (c.y - a.y),
-            }
+            out[0] = a.x + r1 * (b.x - a.x) + r2 * (c.x - a.x)
+            out[1] = a.y + r1 * (b.y - a.y) + r2 * (c.y - a.y)
         }
     }
 
@@ -351,10 +372,52 @@ export class ParameterSampler {
             }
         }
 
-        const t = seg.range === 0 ? 0 : clamp((x - seg.startPos) / seg.range, 0, 1)
-        const r = Math.round(seg.startR + seg.deltaR * t)
-        const g = Math.round(seg.startG + seg.deltaG * t)
-        const b = Math.round(seg.startB + seg.deltaB * t)
-        return (r << 16) | (g << 8) | b
+        // Comparisons, not `clamp`, as in `particleParameterSanitizer`: the same `t` for every `x`, NaN included.
+        const along = seg.range === 0 ? 0 : (x - seg.startPos) / seg.range
+        const t = along <= 0 ? 0 : along >= 1 ? 1 : along
+        return (
+            (roundChannel(seg.startR + seg.deltaR * t) << 16) |
+            (roundChannel(seg.startG + seg.deltaG * t) << 8) |
+            roundChannel(seg.startB + seg.deltaB * t)
+        )
     }
+}
+
+/**
+ * The longest shuffle list whose bag is sorted in place by `sortByKeyInPlace`. `Array.prototype.sort` reserves
+ * memory on every call (some hundreds of bytes for a list of three), and a bag is sorted on every refill. A
+ * longer list keeps `sort`: insertion costs a number of moves that grows with the square of the length, while
+ * what `sort` reserves is shared by all the draws of a refill.
+ */
+const SHUFFLE_INSERTION_SORT_MAX = 64
+
+/**
+ * Sorts `bag`, indices into `keys`, by ascending key, in place and reserving nothing. Stable, as
+ * `Array.prototype.sort` is: with keys that are not `NaN` (a validated list's weights give keys in [0, 1]),
+ * both give the very same order, so a shuffle draws the same items in the same order with either.
+ */
+function sortByKeyInPlace(bag: number[], keys: Float64Array): void {
+    for (let i = 1; i < bag.length; i++) {
+        const index = bag[i]
+        const key = keys[index]
+        let j = i - 1
+        while (j >= 0 && keys[bag[j]] > key) {
+            bag[j + 1] = bag[j]
+            j--
+        }
+        bag[j + 1] = index
+    }
+}
+
+/**
+ * `Math.round` of a color channel, a number in [0, 255] (or NaN, which comes
+ * out as 0 either way), with the same result for every such number: the
+ * constant is the largest double below 0.5, so a value just under a half does
+ * not round up. Written so for speed: measured, `Math.round` here costs far
+ * more when neighboring particles are at different points of their lives, as
+ * they are once each is born at its own instant, than when they share one;
+ * this form costs the same in both cases.
+ */
+function roundChannel(value: number): number {
+    return (value + 0.49999999999999994) | 0
 }

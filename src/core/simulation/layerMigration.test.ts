@@ -23,7 +23,8 @@ import type { CustomParameterOption, ParticleAnimationOptions, PointForceConfig 
  *  - A migration is invisible from the API: `option(path).set(config)` on a layer
  *    with live particles goes through.
  *  - Seeding of a new `'particle'` local draws one sample per live particle, in
- *    the order of `emitter.particles`, from the emitter's RNG (`emitter.getRng()`).
+ *    the order of `emitter.particles`, from the generator the particles draw from: the
+ *    playback's generator of the births (`instance.birthRng`), not the emitter's own.
  *
  * A "neutral" stack is a modifier of strength 0: it changes the shape of a node
  * (a stack, hence a base slot) without changing its value, so a run with the
@@ -262,7 +263,9 @@ describe('migration by key (node, role)', () => {
 // ── 2. Seeding ──────────────────────────────────────────────────────────────
 
 describe('seeding of the keys a migration adds', () => {
-    test("a new 'particle' local: one sample per live particle, drawn from the emitter's RNG, in the order of the particles", () => {
+    // The emitter's generator (`emitter.getRng()`) keeps only the emitter's own draws; a
+    // particle draws from the playback's generator of the births, and so does its migration.
+    test("a new 'particle' local: one sample per live particle, drawn from the particles' generator, in the order of the particles", () => {
         const stage = createStage({
             ...burst({ rotation: { value: 0 } }),
             localParameters: [particleLocal('k', { min: 0, max: 500 })],
@@ -271,8 +274,10 @@ describe('seeding of the keys a migration adds', () => {
         stage.pump(20, 3)
         const live = liveOf(playback)
         expect(slotOf(playback, 'localParameters.k', 'local')).toBeUndefined()
+        const births = playback.instance.birthRng
+        const emitterState = Array.from(emitterOf(playback).getRng().getState())
         const replica = new SeededRNG()
-        replica.setState(emitterOf(playback).getRng().getState())
+        replica.setState(births.getState())
         const expected = live.map(() => replica.nextRange(0, 500))
 
         layerOf(playback).option('rotation.value').set(radiansFrom('k'))
@@ -281,8 +286,9 @@ describe('seeding of the keys a migration adds', () => {
         expect(slot).toBeDefined()
         live.forEach((particle, index) => expect(particle['mem'][slot]).toBeCloseTo(expected[index], 6))
         expect(new Set(live.map((particle) => particle['mem'][slot])).size).toBe(live.length)
-        // Exactly one draw per particle, and no other RNG touched.
-        expect(Array.from(emitterOf(playback).getRng().getState())).toEqual(Array.from(replica.getState()))
+        // Exactly one draw per particle, and the emitter's own generator not touched.
+        expect(Array.from(births.getState())).toEqual(Array.from(replica.getState()))
+        expect(Array.from(emitterOf(playback).getRng().getState())).toEqual(emitterState)
         // The node reads it from now on.
         stage.pump(20, 1)
         live.forEach((particle) => expect(particle.rotation).toBeCloseTo(particle['mem'][slot] / 100, 6))
@@ -477,9 +483,9 @@ describe('lists through a migration', () => {
         const options = () => stream({ rotation: { value: SHUFFLE as never }, alpha: { value: 0.5 } })
         const control = bornOverFrames(options(), 14)
 
-        // Frame 5 is the sixth birth with the one of `play()`: in the middle of the second bag of four.
+        // One birth a frame, from the first: frame 6 is the sixth birth, in the middle of the second bag of four.
         const migrated = bornOverFrames(options(), 14, (frame, playback) => {
-            if (frame === 5) layerOf(playback).option('alpha.value').set(stack(0.5))
+            if (frame === 6) layerOf(playback).option('alpha.value').set(stack(0.5))
         })
 
         expect(new Set(control).size).toBeGreaterThan(1)
@@ -494,11 +500,11 @@ describe('lists through a migration', () => {
             if (frame === 5) layerOf(playback).option('rotation.value').set(stack(ORDERED))
         })
 
-        // play() is a birth too: five births before the set, six after it. The cursor had
-        // advanced, so without the restart the sixth birth would not be the first item.
-        expect(control[5]).not.toBe(0.5)
-        expect(migrated.slice(0, 5)).toEqual(control.slice(0, 5))
-        expect(migrated.slice(5)).toEqual([0.5, 1, 1.5, 2, 2.5, 3])
+        // One birth a frame, from the first: four births before the set, six after it. The cursor had
+        // advanced, so without the restart the fifth birth would not be the first item.
+        expect(control[4]).not.toBe(0.5)
+        expect(migrated.slice(0, 4)).toEqual(control.slice(0, 4))
+        expect(migrated.slice(4)).toEqual([0.5, 1, 1.5, 2, 2.5, 3])
     })
 
     test("the list of a 'particle' local goes on where it was through a migration of another node", () => {
@@ -851,17 +857,18 @@ describe("a new 'particle' local drawn from a list", () => {
             ],
         })
         const playback = stage.play()
+        // 50 a second in steps of 20 ms: born at 0 and 0.02 s; the one at 0.04 s starts the next step.
         stage.pump(20, 2)
         const live = liveOf(playback)
-        expect(live).toHaveLength(3)
+        expect(live).toHaveLength(2)
 
         layerOf(playback).option('rotation.value').set(radiansFrom('k'))
 
         const slot = slotOf(playback, 'localParameters.k', 'local') as number
-        expect(live.map((particle) => particle['mem'][slot])).toEqual([100, 200, 300])
+        expect(live.map((particle) => particle['mem'][slot])).toEqual([100, 200])
         const lastId = lastIdOf(stage)
         const born = bornAfter(stage.pump(20, 2).particles, lastId)
-        expect(born.map((particle) => particle.rotation)).toEqual([4, 5])
+        expect(born.map((particle) => particle.rotation)).toEqual([3, 4])
     })
 })
 

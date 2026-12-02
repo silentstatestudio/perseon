@@ -1,39 +1,41 @@
 import type { ParticleItem } from './ParticleItem'
-import type { ParticleLimitStrategy, ParticleSpawnStrategy } from '../types'
+import type { ParticleSpawnStrategy } from '../types'
 
 /**
  * Index inside its own layer group where a newly spawned particle is inserted.
  * The strategy decides where in that layer's container it draws — `front` in
  * front of its siblings, `back` behind them, `random` anywhere between.
+ * @param draw a number in [0, 1) taken from the seed of the birth, not from any
+ * generator: only `random` reads it.
  */
-export const spawnInsertIndex = (strategy: ParticleSpawnStrategy, groupSize: number, random: () => number): number => {
+export const spawnInsertIndex = (strategy: ParticleSpawnStrategy, groupSize: number, draw: number): number => {
     if (strategy === 'back') return groupSize
-    if (strategy === 'random') return Math.floor(random() * (groupSize + 1))
+    if (strategy === 'random') return Math.floor(draw * (groupSize + 1))
     return 0
 }
 
 /**
- * Which live particle to evict so a spawn can proceed with a full pool, or
- * `null` when the strategy is to drop the spawn instead (`preventNew`).
+ * Which of `aliveCount` live particles `killRandom` evicts, as its rank among
+ * them in birth order.
+ * @param birthSeed the seed of the birth that needs the room (`streamSeed`): the rank
+ * comes from it, so no generator moves.
  */
-export const particleIndexToEvict = (
-    strategy: ParticleLimitStrategy,
-    particles: ParticleItem[],
-    random: () => number,
-): number | null => {
-    if (particles.length === 0) return null
-    if (strategy === 'killOldest') return oldestParticleIndex(particles)
-    if (strategy === 'killRandom') return Math.floor(random() * particles.length)
-    return null
-}
+export const randomEvictionRank = (aliveCount: number, birthSeed: number): number =>
+    Math.floor(((birthSeed >>> 0) / 0x100000000) * aliveCount)
 
-/** Index of the particle that has been alive the longest. */
-export const oldestParticleIndex = (particles: ParticleItem[]): number => {
-    let oldestIndex = 0
-    let maxLife = particles[0].currentLife
-    for (let i = 1; i < particles.length; i++) {
-        if (particles[i].currentLife > maxLife) {
-            maxLife = particles[i].currentLife
+/**
+ * Slot of the particle that has been alive the longest: the highest
+ * `currentLife`, and on a tie the lowest slot. Empty slots (`null`, a particle
+ * retired in the current step) are skipped.
+ * @param from a slot that holds a live particle, with none before it.
+ */
+export const oldestParticleIndex = (slots: readonly (ParticleItem | null)[], from: number): number => {
+    let oldestIndex = from
+    let maxLife = (slots[from] as ParticleItem).currentLife
+    for (let i = from + 1; i < slots.length; i++) {
+        const particle = slots[i]
+        if (particle !== null && particle.currentLife > maxLife) {
+            maxLife = particle.currentLife
             oldestIndex = i
         }
     }

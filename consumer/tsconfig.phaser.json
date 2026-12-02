@@ -1,0 +1,18 @@
+{
+    // `skipLibCheck: true`, unlike the main consumer: the declarations of Phaser itself do not compile (4.2.1 gives
+    // TS2416 and TS2526 on them, 3.90 an `ActiveXObject` it never defines). That the built declarations of the
+    // entry name no Phaser type is checked by `src/packaging/distPhaser.test.ts` instead. Change `paths` to
+    // `../node_modules/phaser-v3` to run the same file against Phaser 3.
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "strict": true,
+        "skipLibCheck": true,
+        "noEmit": true,
+        "types": [],
+        "paths": { "phaser": ["../node_modules/phaser"] }
+    },
+    "files": ["consumer.phaser.ts"]
+}

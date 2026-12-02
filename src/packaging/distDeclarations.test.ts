@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
+import { readFileSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { expect, it } from 'vitest'
 import { describeDist, distPath as dist } from './distSupport'
@@ -12,7 +14,7 @@ import { describeDist, distPath as dist } from './distSupport'
  * Reads `dist`, so it runs only under `pnpm test:dist`.
  */
 
-const ENTRIES = ['.', 'core', 'pixi-v8', 'pixi-v7', 'authoring', 'testing']
+const ENTRIES = ['.', 'core', 'pixi-v8', 'pixi-v7', 'pixi-v6', 'phaser', 'webgl', 'dom', 'authoring', 'testing']
 
 const stem = (entry: string): string => (entry === '.' ? 'index' : `${entry}/index`)
 
@@ -74,7 +76,7 @@ describeDist('built declarations match the built JavaScript', { timeout: 60_000 
         const handles = ['ParameterHandle', 'LocalDefaultHandle', 'LocalParameterHandle']
         const root = await load('.')
         const core = await load('core')
-        for (const adapter of ['pixi-v8', 'pixi-v7']) {
+        for (const adapter of ['pixi-v8', 'pixi-v7', 'pixi-v6', 'phaser', 'webgl', 'dom']) {
             const esm = await load(adapter)
             const cjs = require(dist(`${stem(adapter)}.cjs`)) as Record<string, unknown>
             const rootCjs = require(dist(`${stem('.')}.cjs`)) as Record<string, unknown>
@@ -87,4 +89,62 @@ describeDist('built declarations match the built JavaScript', { timeout: 60_000 
             }
         }
     })
+})
+
+/*
+ * The pixi-v6 declarations are built against the PixiJS 8 types, like every other entry, and read by a game
+ * against its own PixiJS 6. Every name they take from `pixi.js` must therefore exist in PixiJS 6. The consumer
+ * check cannot say so: PixiJS 6.5's own declarations do not compile against a current DOM library
+ * (`@pixi/text` declares `letterSpacing` as a number), so it runs with `skipLibCheck`, which also silences
+ * the errors of these files. Here they are compiled against the two PixiJS 6 copies of the workspace, the latest
+ * and the oldest the peer range admits, and only their own errors count.
+ */
+describeDist('built pixi-v6 declarations against PixiJS 6', { timeout: 60_000 }, () => {
+    const packageRoot = fileURLToPath(new URL('../../', import.meta.url))
+
+    // The latest PixiJS 6 and the oldest the peer range admits, by the aliases they are installed under.
+    for (const file of ['pixi-v6/index.d.ts', 'pixi-v6/index.d.cts']) {
+        for (const alias of ['pixi-v6', 'pixi-v6-min']) {
+            it(`${file} names only what PixiJS 6 exports (${alias})`, () => {
+                // Where pnpm put that copy, and the `@pixi/*` packages it depends on next to it. They are
+                // pinned there because some of their declarations import a sibling they do not depend on,
+                // which would otherwise resolve to whichever PixiJS 6 pnpm hoisted.
+                const pixi = realpathSync(join(packageRoot, 'node_modules', alias))
+                const { version } = JSON.parse(readFileSync(join(pixi, 'package.json'), 'utf8')) as { version: string }
+                const program = ts.createProgram([dist(file)], {
+                    module: ts.ModuleKind.ESNext,
+                    moduleResolution: ts.ModuleResolutionKind.Bundler,
+                    target: ts.ScriptTarget.ES2022,
+                    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+                    strict: true,
+                    noEmit: true,
+                    types: [],
+                    paths: { 'pixi.js': [pixi], '@pixi/*': [join(dirname(pixi), '@pixi', '*')] },
+                })
+                // Only that copy: against the PixiJS 8 the workspace installs every name would be found,
+                // and with two PixiJS 6 copies mixed the types would not match. The version of each file
+                // is read from the package it belongs to (pnpm shortens the folder names of its store).
+                const packageOf = (fileName: string): string | undefined =>
+                    /^(.*\/node_modules\/(?:pixi\.js|@pixi\/[a-z-]+))\//.exec(fileName)?.[1]
+                const versions = new Set(
+                    program
+                        .getSourceFiles()
+                        .map((source) => packageOf(source.fileName))
+                        .filter((folder) => folder !== undefined)
+                        .map(
+                            (folder) =>
+                                (JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { version: string })
+                                    .version,
+                        ),
+                )
+                expect([...versions]).toEqual([version])
+                const distFolder = resolve(dirname(dist('index.js')))
+                const errors = ts
+                    .getPreEmitDiagnostics(program)
+                    .filter((diagnostic) => diagnostic.file && resolve(diagnostic.file.fileName).startsWith(distFolder))
+                    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '))
+                expect(errors).toEqual([])
+            })
+        }
+    }
 })

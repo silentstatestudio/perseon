@@ -10,6 +10,8 @@ import {
 } from '../pixi-v8'
 import type { ParameterInitOptions } from '../pixi-v8'
 import { FakeTicker } from '../testing'
+import { Perseon as WebGLPerseon, WebGLParticleAtlas, parseAnimationOptions as parseForWebGL } from '../webgl'
+import { useWebGL } from '../webgl/webglFixtures'
 import { ANIMATION_FORMAT_VERSION, OPTION_PATH_CATALOG } from '../authoring'
 import { animation, emitter, layer } from '../characterization/fixtures'
 import { continuous, linkTo } from './support'
@@ -390,13 +392,15 @@ describe('README: globals', () => {
     })
 
     test('an id no animation declares is not told; a value the animation cannot take is a diagnostic', () => {
-        perseon.createAnimation(config())
+        const declaring = perseon.createAnimation(config())
+        perseon.setGlobalParameter('rain', 80)
 
         // ── README ──
         perseon.setGlobalParameter('rian', 80) // nobody declares 'rian': it is kept, and nothing is told
-        perseon.setGlobalParameter('rain', 'heavy') // warns: 'rain' is a number, the animation keeps its value
+        perseon.setGlobalParameter('rain', 'heavy') // warns: 'rain' is a number, so it goes back to the value the animation declares
         // ── end ──
         expect(warn).toHaveBeenCalledTimes(1)
+        expect(declaring.play({ parent: new Container() }).instance.globalValues[0]).toBe(0)
         expect(String(warn.mock.calls[0][0])).toMatch(/^Perseon - setGlobalParameter\('rain'\)/)
 
         const rainConfig = config()
@@ -465,6 +469,49 @@ describe('README: transform and coordinates', () => {
 
         frames(1)
         expect(spawned[0]).toMatchObject({ x: 10, y: 3, parentX: 110 })
+    })
+
+    test('traceTo spreads the births of a frame along the way; set places them at once', () => {
+        const fx = perseon.createAnimation(
+            animation({
+                events: ['hit'],
+                emitters: [
+                    emitter({
+                        id: 'debris',
+                        emission: { rate: 600 },
+                        particles: layer({ id: 'chunk', lifetime: 5, events: { hit: { particleTrigger: 'onSpawn' } } }),
+                    }),
+                ],
+            }),
+        )
+        const world = new Container()
+        const ship = { x: 0, y: 0 }
+        const portal = { x: 500, y: 40 }
+        const spawned: { x: number; y: number }[] = []
+        fx.on('hit', ({ particle }) => spawned.push({ x: particle!.x, y: particle!.y }))
+
+        // ── README ──
+        const exhaust = fx.play({ parent: world })
+        // ── end ──
+        for (let frame = 1; frame <= 3; frame++) {
+            ship.x = 60 * frame
+            // ── README ──
+            exhaust.transform.traceTo(ship.x, ship.y)
+            // ── end ──
+            spawned.length = 0
+            frames(1)
+            // The births of the frame lie along its 60 px, not on one spot.
+            expect(spawned.length).toBeGreaterThan(5)
+            expect(spawned.every(({ x, y }) => x >= ship.x - 60 && x <= ship.x && y === 0)).toBe(true)
+            expect(new Set(spawned.map(({ x }) => x)).size).toBe(spawned.length)
+        }
+        // ── README ──
+        exhaust.transform.set(portal.x, portal.y)
+        // ── end ──
+        spawned.length = 0
+        frames(1)
+        expect(spawned.length).toBeGreaterThan(5)
+        expect(spawned.every(({ x, y }) => x === portal.x && y === portal.y)).toBe(true)
     })
 })
 
@@ -785,5 +832,109 @@ describe('README: perseon/testing and perseon/authoring', () => {
 
         expect(stamp.formatVersion).toBe(3)
         expect(layerPaths).toContain('color.value')
+    })
+})
+
+describe('README: plain WebGL', () => {
+    // The browser around the adapter is a double (a context that records its calls, a canvas, animation frames):
+    // what runs is the README's code, on the real adapter.
+    const env = useWebGL()
+
+    const EXPLOSION = {
+        formatVersion: 3,
+        emitters: [{ id: 'burst', emission: { count: 4 }, particles: { texture: 'spark', lifetime: 1 } }],
+    }
+    const ATLAS = { frames: { spark: { frame: { x: 0, y: 0, w: 16, h: 16 } } }, meta: { scale: 1 } }
+
+    /** Answers the files of a page as JSON or text, and the images as the double does. */
+    const serve = (files: Record<string, unknown>) => {
+        vi.stubGlobal('fetch', async (url: unknown) => {
+            const body = files[String(url)]
+            if (body === undefined) return env.fetch(url)
+            return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) }
+        })
+    }
+
+    test('a page: a canvas, a stage, the atlas, an effect, played where the visitor clicks', async () => {
+        const page = env.createCanvas({ cssWidth: 800, cssHeight: 600 })
+        let onClick: ((event: { clientX: number; clientY: number }) => void) | undefined
+        vi.stubGlobal('document', {
+            querySelector: () => page.asElement(),
+            addEventListener: (_type: string, listener: typeof onClick) => (onClick = listener),
+        })
+        serve({
+            'effects/particles.json': ATLAS,
+            'effects/explosion.perseon-runtime.json': EXPLOSION,
+        })
+        const Perseon = WebGLPerseon
+        const parseAnimationOptions = parseForWebGL
+
+        // ── README ──
+        // <canvas id="fx" style="position: fixed; inset: 0; pointer-events: none"></canvas>
+        const canvas = document.querySelector<HTMLCanvasElement>('#fx')!
+        const perseon = new Perseon()
+        const stage = perseon.createStage(canvas)
+
+        // The atlas the editor exports next to the effect, loaded before the effect first draws.
+        const atlasData = await fetch('effects/particles.json').then((response) => response.json())
+        const atlas = new WebGLParticleAtlas()
+        await atlas.load('effects/particles.png', atlasData)
+
+        const text = await fetch('effects/explosion.perseon-runtime.json').then((response) => response.text())
+        const explosion = perseon.createAnimation(parseAnimationOptions(text))
+
+        document.addEventListener('click', (event) => {
+            explosion.play({ parent: stage, x: event.clientX, y: event.clientY })
+        })
+        // ── end ──
+
+        onClick!({ clientX: 120, clientY: 80 })
+        env.frame(1000)
+        env.frame(1050)
+        await env.settle()
+        expect(atlas.frameIds).toEqual(['spark'])
+        expect(page.gl!.lastFlushQuads()).toHaveLength(4)
+        expect(page.gl!.lastFlushDraws().map((draw) => draw.offsetUniform)).toEqual([[120, 80]])
+        expect(warn).not.toHaveBeenCalled()
+        perseon.destroy()
+        atlas.destroy()
+    })
+
+    test('a package from the editor: the manifest, each atlas and the effect', async () => {
+        serve({
+            '/effects/campfire/manifest.json': {
+                animation: { path: 'campfire.perseon-runtime.json' },
+                atlases: [{ image: 'atlas.png', data: 'atlas.json' }],
+            },
+            '/effects/campfire/atlas.json': ATLAS,
+            '/effects/campfire/campfire.perseon-runtime.json': EXPLOSION,
+        })
+        const perseon = new WebGLPerseon()
+        const parseAnimationOptions = parseForWebGL
+
+        // ── README ──
+        const base = '/effects/campfire/'
+        const manifest = await fetch(`${base}manifest.json`).then((response) => response.json())
+        const atlases: WebGLParticleAtlas[] = []
+        for (const entry of manifest.atlases) {
+            const data = await fetch(base + entry.data).then((response) => response.json())
+            const loaded = new WebGLParticleAtlas()
+            await loaded.load(base + entry.image, data)
+            atlases.push(loaded)
+        }
+        const campfireText = await fetch(base + manifest.animation.path).then((response) => response.text())
+        const campfire = perseon.createAnimation(parseAnimationOptions(campfireText))
+        // ── end ──
+
+        expect(atlases.map((atlas) => atlas.frameIds)).toEqual([['spark']])
+        const page = env.createCanvas({ cssWidth: 400, cssHeight: 300 })
+        campfire.play({ parent: perseon.createStage(page.asElement()) })
+        env.frame(1000)
+        env.frame(1050)
+        await env.settle()
+        expect(page.gl!.lastFlushQuads()).toHaveLength(4)
+        expect(warn).not.toHaveBeenCalled()
+        perseon.destroy()
+        atlases.forEach((atlas) => atlas.destroy())
     })
 })

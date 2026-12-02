@@ -24,7 +24,11 @@ export interface IShape {
 
 /** Frame ticker abstraction (Pixi.Ticker, requestAnimationFrame, etc.). */
 export interface ITicker {
-    /** Calls `fn` on every frame, with the time since the previous frame in milliseconds. */
+    /**
+     * Calls `fn` on every frame, with the time since the previous frame in milliseconds. The engine counts at
+     * most 0.1 s of each frame, or one interval of its `maxUpdateRate` when that is longer: a frame that took
+     * longer, such as one after the tab was in the background, does not simulate the whole gap.
+     */
     add(fn: (deltaMS: number) => void): void
     /** Stops calling `fn`; the same function that was passed to `add`. */
     remove(fn: (deltaMS: number) => void): void
@@ -115,7 +119,11 @@ export interface IParticleGroup {
     removeParticle(particle: IParticleVisualState): void
     /** Stops drawing every particle of the group, which stays usable. */
     removeAll(): void
-    /** Copies the visual state of every particle of the group to the backend; the engine calls it once per frame. */
+    /**
+     * Copies the visual state of every particle of the group to the backend. The engine calls it at the end of
+     * each step of the animation in which the emitter advanced (not on frames the frame rate cap skips), after
+     * a step a listener's error broke off, and once when the warm-up before the first frame is over.
+     */
     syncFrame(): void
     /** Releases the group's backend resources. It is not used again afterwards. */
     destroy(): void

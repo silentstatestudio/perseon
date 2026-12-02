@@ -86,6 +86,13 @@ const RULES: readonly Rule[] = [
         why: 'The licence file says what the terms are; the text does not paraphrase it.',
     },
     {
+        name: 'broken text encoding',
+        // A capital A with circumflex before a non-ASCII character or a middle dot, or a capital A with tilde before a
+        // C1 or Latin-1 symbol: UTF-8 text that was read as Latin-1 and saved again.
+        pattern: /\u00C2[\u0080-\uFFFF]|\u00C3[\u0080-\u00BF]/g,
+        why: 'Text with a broken encoding shows garbage to the reader; it has to be saved as UTF-8 again.',
+    },
+    {
         name: 'Spanish',
         pattern: /[áéíóúÁÉÍÓÚñÑ¿¡]/g,
         why: 'Everything is written in English.',

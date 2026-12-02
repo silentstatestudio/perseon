@@ -58,7 +58,7 @@ export interface TracedParticle {
     /**
      * The velocity the engine holds for the particle, in px/s, read through
      * `surface.particleVelocity` — not derived from positions, which would give
-     * the mean over the step instead.
+     * the mean of the velocities at the start and at the end of the step instead.
      */
     vx: number
     vy: number

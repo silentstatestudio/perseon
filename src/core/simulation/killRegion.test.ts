@@ -54,10 +54,10 @@ describe('region kill timing', () => {
                 { regions: [{ id: 'r1', area: regionArea }] },
             )
 
-        // Measured on the current code: the particle is born on tick 1 and advances 2 px per tick from
-        // tick 2 on, so it sits at x 90 after 45 steps. Its right edge (x + 0.5) first reaches the area's
-        // left edge (x 90) at x 89.5, the position of tick 46; one tick earlier it is still clear.
-        const KILL_TICK = 46
+        // The burst is born at the start of tick 1, with the whole tick as its age: it sits at x = 2·k after tick
+        // k. Its right edge (x + 0.5) first reaches the area's left edge (x 90) at x 90, after tick 45; after
+        // tick 44 (x 88) it is still clear.
+        const KILL_TICK = 45
 
         const before = build()
         startAndRun(before, KILL_TICK - 1)
@@ -80,10 +80,9 @@ describe('region kill timing', () => {
                 { regions: [{ id: 'r1', area: regionArea }] },
             )
 
-        // Measured on the current code: the particle starts at x 100 and advances 2 px per tick from tick 2
-        // on. Its left edge (x - 0.5) passes the area's right edge (x 110) at x 112, the position of
-        // tick 7; at x 110 (tick 6) a corner is still inside.
-        const KILL_TICK = 7
+        // The particle starts at x 100 and sits at x = 100 + 2·k after tick k. Its left edge (x - 0.5) passes the
+        // area's right edge (x 110) at x 112, after tick 6; at x 110 (tick 5) a corner is still inside.
+        const KILL_TICK = 6
 
         const before = build()
         startAndRun(before, KILL_TICK - 1)
@@ -122,10 +121,10 @@ describe('region kill with events, layers and live changes', () => {
             emitter.spawn = false
         }
 
-        // The particle is born on tick 1 and is gone on tick 7 (see the timing test above).
+        // The particle is born on tick 1 and is gone on tick 6 (see the timing test above).
         expect(heard).toEqual([
-            { name: 'left', tick: 7 },
-            { name: 'died', tick: 7 },
+            { name: 'left', tick: 6 },
+            { name: 'died', tick: 6 },
         ])
         expect(emitter.numberOfParticles).toBe(0)
 

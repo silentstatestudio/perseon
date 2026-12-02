@@ -3,7 +3,7 @@ import type { IParticleGroup, IParticleGroupOptions, IRenderNode, IRenderRootNod
 import { PixiV7ParticleGroup } from './PixiV7ParticleGroup'
 
 /**
- * One emitter's node in the Pixi v7 scene graph: a plain `Container` whose
+ * One emitter's node in the PixiJS 6 or 7 scene graph: a plain `Container` whose
  * children are that emitter's Particle Layer groups, in z-order.
  *
  * Destroying a node releases it from the renderer that created it, so a scene

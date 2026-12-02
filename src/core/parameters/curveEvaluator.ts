@@ -117,7 +117,9 @@ export const compileCurveEvaluator = (curve: CurveDefinition): ((x: number) => n
     )
 
     return (x: number) => {
-        for (const segment of segments) {
+        // Indexed, not `for…of`: the iterator of `for…of` was not optimized away here, and allocated on every call.
+        for (let i = 0; i < segments.length; i++) {
+            const segment = segments[i]
             if (x >= segment.start.x && x <= segment.end.x) {
                 return evaluateCurveSegment(segment, x)
             }

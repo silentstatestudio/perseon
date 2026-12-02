@@ -1,7 +1,7 @@
 {
     "name": "@silentstatestudio/perseon",
-    "version": "0.2.0",
-    "description": "Perseon Engine: a renderer-agnostic particle engine with PixiJS v7 and v8 adapters",
+    "version": "0.3.0",
+    "description": "Perseon Engine: a renderer-agnostic particle engine with adapters for PixiJS v6, v7 and v8, Phaser 3 and 4, plain WebGL and the DOM",
     "author": "Silent State Studio",
     "keywords": [
         "particles",
@@ -9,6 +9,10 @@
         "particle-engine",
         "pixi",
         "pixijs",
+        "phaser",
+        "webgl",
+        "canvas",
+        "dom",
         "vfx",
         "game",
         "renderer-agnostic",
@@ -76,6 +80,46 @@
                 "default": "./dist/pixi-v7/index.cjs"
             }
         },
+        "./pixi-v6": {
+            "import": {
+                "types": "./dist/pixi-v6/index.d.ts",
+                "default": "./dist/pixi-v6/index.js"
+            },
+            "require": {
+                "types": "./dist/pixi-v6/index.d.cts",
+                "default": "./dist/pixi-v6/index.cjs"
+            }
+        },
+        "./phaser": {
+            "import": {
+                "types": "./dist/phaser/index.d.ts",
+                "default": "./dist/phaser/index.js"
+            },
+            "require": {
+                "types": "./dist/phaser/index.d.cts",
+                "default": "./dist/phaser/index.cjs"
+            }
+        },
+        "./webgl": {
+            "import": {
+                "types": "./dist/webgl/index.d.ts",
+                "default": "./dist/webgl/index.js"
+            },
+            "require": {
+                "types": "./dist/webgl/index.d.cts",
+                "default": "./dist/webgl/index.cjs"
+            }
+        },
+        "./dom": {
+            "import": {
+                "types": "./dist/dom/index.d.ts",
+                "default": "./dist/dom/index.js"
+            },
+            "require": {
+                "types": "./dist/dom/index.d.cts",
+                "default": "./dist/dom/index.cjs"
+            }
+        },
         "./authoring": {
             "import": {
                 "types": "./dist/authoring/index.d.ts",
@@ -114,21 +158,25 @@
     "scripts": {
         "clean": "rimraf dist",
         "build": "tsup --config tsup.config.ts",
-        "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.pixi-min.json",
+        "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.pixi-min.json && tsc --noEmit -p tsconfig.pixi6.json && tsc --noEmit -p tsconfig.pixi6-min.json && tsc --noEmit -p tsconfig.phaser3.json",
         "prepack": "npm run build",
         "test": "vitest run",
         "test:dist": "vitest run src/packaging/dist",
         "test:coverage": "vitest run --coverage --coverage.include=src/**/*.ts --coverage.exclude=**/*.test.ts --coverage.exclude=src/characterization/** --coverage.exclude=src/bench/** --coverage.exclude=src/testSupport/** --coverage.exclude=src/acceptance/** --coverage.exclude=src/packaging/**",
-        "test:consumer": "tsc -p consumer/tsconfig.json && tsc -p consumer/tsconfig.v7.json",
+        "test:consumer": "tsc -p consumer/tsconfig.json && tsc -p consumer/tsconfig.v7.json && tsc -p consumer/tsconfig.v6.json && tsc -p consumer/tsconfig.phaser.json",
         "lint": "eslint .",
         "lint:fix": "eslint . --fix",
         "format": "prettier --write \"src/**/*.ts\"",
         "format:check": "prettier --check \"src/**/*.ts\""
     },
     "peerDependencies": {
-        "pixi.js": "^7.0.0 || ^8.5.2"
+        "phaser": "^3.90.0 || ^4.2.1",
+        "pixi.js": "^6.5.0 || ^7.4.3 || ^8.5.2"
     },
     "peerDependenciesMeta": {
+        "phaser": {
+            "optional": true
+        },
         "pixi.js": {
             "optional": true
         }
@@ -140,6 +188,11 @@
         "ajv": "^8.20.0",
         "eslint": "^10.8.0",
         "eslint-config-prettier": "^10.1.8",
+        "jsdom": "^29.1.1",
+        "phaser": "^4.2.1",
+        "phaser-v3": "npm:phaser@^3.90.0",
+        "pixi-v6": "npm:pixi.js@6.5.10",
+        "pixi-v6-min": "npm:pixi.js@6.5.0",
         "pixi-v7": "npm:pixi.js@^7.4.3",
         "pixi-v8-min": "npm:pixi.js@8.5.2",
         "pixi.js": "^8.14.3",

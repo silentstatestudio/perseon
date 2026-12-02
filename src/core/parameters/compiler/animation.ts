@@ -25,13 +25,20 @@ import { groupParticleEventNamesByTrigger } from '../../events'
 import { ParameterSampler } from '../ParameterSampler'
 import { ParameterTypeChecker } from '../ParameterTypeChecker'
 import { compileLocalDeclarations } from '../localDeclarations'
+import { customNumberSettler, customValueBoundsOf, wholeRangeSampler, withWholeNumberParameters } from '../customValues'
 import { compileRandomValueList } from './lists'
 import { compileAlpha } from './alpha'
 import { compileColor } from './color'
 import { compileEmitterParameters } from './emitter'
 import { compilePointForceFactor, pointForceIndexer } from './forces'
 import { compileKinetics } from './kinetics'
-import { compileLinkedParameter, compileNumberParameter, compileScopeLinkedParameter } from './modifiers'
+import {
+    compileLinkedParameter,
+    compileNumberParameter,
+    compileScopeLinkedParameter,
+    compileSpawnDraw,
+    type SpawnDraw,
+} from './modifiers'
 import { declaredParameterNames, NO_SOURCES, type LinkedSources } from '../sourceAccessors'
 import { createDiagnostics, type Diagnostics } from '../../utils/diagnostics'
 import {
@@ -146,11 +153,16 @@ export function extractParticleOptionsList(
  * Nothing in the returned value changes as a playback runs: the mutable half
  * (list cursors, RNG, pools, render nodes) belongs to the playback's own
  * objects. See `RandomListState`.
+ *
+ * The values of its `'discrete'` and `'label'` parameters are made whole
+ * numbers first (`withWholeNumberParameters`), told once each: the returned
+ * `options` is that config, `options` itself when nothing had decimals.
  */
 export function compileAnimation(
-    options: ParticleAnimationOptions,
+    loaded: ParticleAnimationOptions,
     diagnostics: Diagnostics = createDiagnostics(),
 ): CompiledAnimation {
+    const options = withWholeNumberParameters(loaded, diagnostics)
     const locals = options.localParameters ?? []
     const pointForceIndexOf = pointForceIndexer(options.pointForces)
     // The locals first: their slot table is part of what every source resolves against.
@@ -519,7 +531,7 @@ function compileForceFactors(options: ParticleLayerOptions, setters: CompiledPar
 /**
  * The `'particle'` locals of a layer: one
  * birth operation each, in topological order, that writes the local's slot of
- * `mem` — a Fixed value, a draw with the emitter's RNG, or the Linked value.
+ * `mem` — a Fixed value, a draw with the generator of the particle being born, or the Linked value.
  * A Random list keeps its memory in the layer's list state, so `ordered` and
  * `shuffle` walk the particles of the layer, not each birth on its own.
  * A Linked one is also a live node, evaluated every tick in phase B.
@@ -557,7 +569,10 @@ function compileParticleLocals(locals: readonly LayerLocal[], setters: CompiledP
         const slot = requireSlot(setters.layout, localNode(local.id), 'local')
         const at = setters.sources.locals?.slotOf(local.id)
         const pin = at?.scope === 'particle' ? at.slot : -1
-        const value = local.value
+        // A `'discrete'` or `'label'` local holds whole numbers: what its strategy computes is settled, chosen
+        // here once; a `'continuous'` one compiles exactly as it is.
+        const settle = customNumberSettler(customValueBoundsOf(local))
+        const value = typeof local.value === 'number' && settle !== null ? settle(local.value) : local.value
         const retired = local.retiredLinks ?? []
         const markSlot = linksOf(local).length > 0 ? requireSlot(setters.layout, localNode(local.id), 'linked') : -1
         let spawn: ParticleSpawnOp | undefined
@@ -567,7 +582,10 @@ function compileParticleLocals(locals: readonly LayerLocal[], setters: CompiledP
                 p['mem'][slot] = Number.isNaN(pinned) ? value : pinned
             }
         } else if (ParameterTypeChecker.isParameterLinkRelation(value)) {
-            const evaluate = compileLinkedParameter(value as ParameterLinkRelation, setters.sources)
+            const evaluate = settledEvaluator(
+                compileLinkedParameter(value as ParameterLinkRelation, setters.sources),
+                settle,
+            )
             const mark = linkedMarkOf(value as ParameterLinkRelation)
             setters.onSpawnSetters.push((p, ctx) => {
                 const pinned = pin < 0 ? Number.NaN : ctx.particlePins[pin]
@@ -578,33 +596,79 @@ function compileParticleLocals(locals: readonly LayerLocal[], setters: CompiledP
             setters.liveSetters.set(
                 localNode(local.id),
                 retired.length === 0
-                    ? (p, _dt, ctx) => {
+                    ? (p, ctx) => {
                           if (p['mem'][markSlot] === mark) p['mem'][slot] = evaluate(p, ctx)
                       }
-                    : retiredLinksOp(slot, markSlot, retired, setters, mark, evaluate),
+                    : retiredLinksOp(slot, markSlot, retired, setters, mark, evaluate, settle),
             )
             continue
         } else if (ParameterTypeChecker.isRandomValueList(value)) {
-            const draw = compileRandomValueList<number>(value as RandomValueList<number>, setters, localNode(local.id))
+            const drawn = compileRandomValueList<number>(value as RandomValueList<number>, setters, localNode(local.id))
+            const draw: typeof drawn = settle === null ? drawn : (rng, state) => settle(drawn(rng, state))
             spawn = (p, ctx) => {
                 const pinned = pin < 0 ? Number.NaN : ctx.particlePins[pin]
                 p['mem'][slot] = Number.isNaN(pinned) ? draw(ctx.rng, ctx.listState) : pinned
             }
         } else if (ParameterTypeChecker.isRandomValueRange(value)) {
-            const draw = ParameterSampler.randomValueFromRange(value as RandomValueRange)
-            spawn = (p, ctx) => {
-                const pinned = pin < 0 ? Number.NaN : ctx.particlePins[pin]
-                p['mem'][slot] = Number.isNaN(pinned) ? draw(ctx.rng) : pinned
-            }
+            spawn =
+                settle === null
+                    ? continuousRangeSpawn(compileSpawnDraw(value as RandomValueRange, setters), slot, pin)
+                    : wholeRangeSpawn(wholeDraw(wholeRangeSampler(value as RandomValueRange), settle), slot, pin)
         }
         if (spawn === undefined) continue
         setters.onSpawnSetters.push(spawn)
         // Born under this strategy, its mark is 0 (the pool hands `mem` back cleared): it follows no Linked.
         if (retired.length > 0) {
-            setters.liveSetters.set(localNode(local.id), retiredLinksOp(slot, markSlot, retired, setters))
+            setters.liveSetters.set(
+                localNode(local.id),
+                retiredLinksOp(slot, markSlot, retired, setters, -1, null, settle),
+            )
         }
     }
 }
+
+/**
+ * The birth operation of a `'continuous'` local drawn in a Range: the draw writes straight into the local's slot
+ * of the particle's `mem`, so the number never crosses a call (a sampler that returned it boxed it as soon as one
+ * process drew from two kinds of range). A pin takes its place; a range with nothing between its bounds draws
+ * nothing.
+ */
+const continuousRangeSpawn = (draw: SpawnDraw | number, slot: number, pin: number): ParticleSpawnOp => {
+    if (typeof draw === 'number') {
+        return (p, ctx) => {
+            const pinned = pin < 0 ? Number.NaN : ctx.particlePins[pin]
+            p['mem'][slot] = Number.isNaN(pinned) ? draw : pinned
+        }
+    }
+    return (p, ctx) => {
+        const pinned = pin < 0 ? Number.NaN : ctx.particlePins[pin]
+        if (Number.isNaN(pinned)) draw(ctx.rng, ctx.listState, p['mem'], slot)
+        else p['mem'][slot] = pinned
+    }
+}
+
+/**
+ * The birth operation of a `'discrete'` or `'label'` local drawn in a Range: uniformly over its whole numbers,
+ * with the same reads of the RNG as a continuous draw. A pin takes its place.
+ */
+const wholeRangeSpawn = (draw: (rng: SeededRNG) => number, slot: number, pin: number): ParticleSpawnOp => {
+    return (p, ctx) => {
+        const pinned = pin < 0 ? Number.NaN : ctx.particlePins[pin]
+        p['mem'][slot] = Number.isNaN(pinned) ? draw(ctx.rng) : pinned
+    }
+}
+
+/** A whole-number draw kept inside the local's bounds. */
+const wholeDraw =
+    (draw: (rng: SeededRNG) => number, settle: (value: number) => number) =>
+    (rng: SeededRNG): number =>
+        settle(draw(rng))
+
+/** `evaluate` with its output settled by `settle`; `evaluate` itself without one (a `'continuous'` local). */
+const settledEvaluator = (
+    evaluate: ReturnType<typeof compileLinkedParameter>,
+    settle: ((value: number) => number) | null,
+): ReturnType<typeof compileLinkedParameter> => (settle === null ? evaluate : (p, ctx) => settle(evaluate(p, ctx)))
 
 /**
  * The live operation of a `'particle'` local with retired Linked (`LayerLocal`):
@@ -620,10 +684,11 @@ function retiredLinksOp(
     setters: CompiledParticleParameters,
     mark = -1,
     evaluate: ReturnType<typeof compileLinkedParameter> | null = null,
+    settle: ((value: number) => number) | null = null,
 ): ParticleUpdateOp {
     const marks = retired.map(linkedMarkOf)
-    const evaluators = retired.map((link) => compileLinkedParameter(link, setters.sources))
-    return (p, _dt, ctx) => {
+    const evaluators = retired.map((link) => settledEvaluator(compileLinkedParameter(link, setters.sources), settle))
+    return (p, ctx) => {
         const held = p['mem'][markSlot]
         if (held === mark && evaluate !== null) {
             p['mem'][slot] = evaluate(p, ctx)

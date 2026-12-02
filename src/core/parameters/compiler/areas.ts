@@ -1,4 +1,4 @@
-import type { CapsuleArea, CircleArea, PointValue, PolygonArea, RectangleArea, RingArea, ShapeArea } from '../../types'
+import type { CapsuleArea, CircleArea, PolygonArea, RectangleArea, RingArea, ShapeArea } from '../../types'
 import type { SeededRNG } from '../../utils/SeededRNG'
 import { ParameterSampler } from '../ParameterSampler'
 import { ParameterTypeChecker } from '../ParameterTypeChecker'
@@ -13,7 +13,7 @@ export function isShapeArea(value: unknown): boolean {
     )
 }
 
-export function pickAreaSampler(value: ShapeArea): (rng: SeededRNG) => PointValue {
+export function pickAreaSampler(value: ShapeArea): (rng: SeededRNG, out: Float64Array) => void {
     // Order matters: capsule before circle (capsule has all circle fields plus length/rotation)
     if (ParameterTypeChecker.isRectangleArea(value))
         return ParameterSampler.samplePositionFromRectangleArea(value as RectangleArea)

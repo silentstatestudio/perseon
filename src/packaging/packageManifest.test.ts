@@ -51,8 +51,8 @@ it('installs nothing with the package: the schema tools are for development only
     expect(Object.keys(manifest.devDependencies)).toEqual(expect.arrayContaining(['ajv', 'ts-json-schema-generator']))
 })
 
-it('is version 0.2.0', () => {
-    expect(manifest.version).toBe('0.2.0')
+it('is version 0.3.0', () => {
+    expect(manifest.version).toBe('0.3.0')
 })
 
 it('has a changelog whose first version entry is the package version, with no Unreleased section', () => {

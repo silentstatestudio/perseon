@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { ParticleItem } from '../simulation/ParticleItem'
-import { FIELD_WRITERS } from './fieldWriters'
+import { FIELD_COPIERS, FIELD_WRITERS } from './fieldWriters'
 
 // The per-field writer table, written by hand. The writable fields are derived from a real
 // ParticleItem, not from a hand-kept list, so that a new field without a writer breaks this test.
@@ -41,6 +41,27 @@ describe('FIELD_WRITERS', () => {
         const before = new ParticleItem()
         const p = new ParticleItem()
         FIELD_WRITERS.alpha(p, 0.25)
+        for (const field of fields.filter((f) => f !== 'alpha')) {
+            expect((p as any)[field]).toEqual((before as any)[field])
+        }
+    })
+})
+
+describe('FIELD_COPIERS', () => {
+    const fields = writableNumericFields()
+
+    test.each(fields)('field %s has a copier that leaves the number it reads on the particle', (field) => {
+        const copier = FIELD_COPIERS[field]
+        expect(copier).toBeTypeOf('function')
+        const p = new ParticleItem()
+        copier(p, new Float64Array([1.5, 7.25, 3]), 1)
+        expect((p as any)[field]).toBe(7.25)
+    })
+
+    test('a copier touches only its own field', () => {
+        const before = new ParticleItem()
+        const p = new ParticleItem()
+        FIELD_COPIERS.alpha(p, new Float64Array([0.25]), 0)
         for (const field of fields.filter((f) => f !== 'alpha')) {
             expect((p as any)[field]).toEqual((before as any)[field])
         }

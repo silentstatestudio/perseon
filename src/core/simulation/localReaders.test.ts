@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { runTrace } from '../../characterization/harness'
 import { animation, emitter, layer, type ParameterSpec } from '../../characterization/fixtures'
+import type { Emitter } from './Emitter'
 
 /**
  * Who draws a local.
- * Observed only through what the particles hold: a local read by `rotation`
- * shows its drawn value there, and a draw it consumed shifts the stream the
- * same emitter's later draws come from.
+ * Observed through what the particles hold, where a local read by `rotation`
+ * shows its drawn value, and through the state of the emitter's generator,
+ * which a draw it consumed moves. A particle draws from a generator of its
+ * own, which no local draw moves.
  */
 
 const SPAN = { min: 0, max: 100 }
@@ -43,6 +45,10 @@ const first = (config: Parameters<typeof runTrace>[0], index: number) =>
     runTrace(config, { frames: 1 }).last.particles.filter((particle) => particle.emitter === index)
 
 const randomX = { kinetics: { position: { x: SPAN, y: 0 } } }
+
+/** The state of the generator of emitter `id` after the first frame: what the emitter itself has drawn. */
+const emitterRngState = (config: Parameters<typeof runTrace>[0], id: string) =>
+    Array.from((runTrace(config, { frames: 1 }).playback.instance.getEmitter(id) as Emitter).getRng().getState())
 
 describe('who draws a local', () => {
     beforeEach(() => expect.hasAssertions())
@@ -119,11 +125,16 @@ describe('who draws a local', () => {
         })
 
         test('an emitter that does not read it consumes no RNG for it', () => {
-            expect(of(config(['a', 'b'], ['a']), 1)).toEqual(of(config(['a', 'b'], []), 1))
+            const readers = config(['a', 'b'], ['a'])
+            const nobody = config(['a', 'b'], [])
+            expect(emitterRngState(readers, 'b')).toEqual(emitterRngState(nobody, 'b'))
+            // Control: the generator of the reading emitter did move.
+            expect(emitterRngState(readers, 'a')).not.toEqual(emitterRngState(nobody, 'a'))
         })
 
-        test('a reader draws before its first particle: its particles differ from the ones without the local', () => {
-            expect(of(config(['a', 'b'], ['a']), 0).map(([, x]) => x)).not.toEqual(
+        // The emitter's generator keeps its own draws and each particle has its own.
+        test("a reader's draw moves none of its particles: they draw from generators of their own", () => {
+            expect(of(config(['a', 'b'], ['a']), 0).map(([, x]) => x)).toEqual(
                 of(config(['a', 'b'], []), 0).map(([, x]) => x),
             )
         })
@@ -169,16 +180,17 @@ describe('who draws a local', () => {
             })
 
             test('draws nothing in an emitter that reads none of them', () => {
-                const plainB = first(
-                    animation({
-                        emitters: [
-                            emitter({ id: 'a', particles: layer(randomX) }),
-                            emitter({ id: 'b', particles: layer(randomX) }),
-                        ],
-                    }),
-                    1,
-                )
-                expect(first(through(['linked', 'source', 'later']), 1)[0].x).toBeCloseTo(plainB[0].x, 9)
+                const plain = animation({
+                    emitters: [
+                        emitter({ id: 'a', particles: layer(randomX) }),
+                        emitter({ id: 'b', particles: layer(randomX) }),
+                    ],
+                })
+                const all = through(['linked', 'source', 'later'])
+                expect(emitterRngState(all, 'b')).toEqual(emitterRngState(plain, 'b'))
+                expect(first(all, 1)[0].x).toBeCloseTo(first(plain, 1)[0].x, 9)
+                // Control: the generator of the reading emitter did move.
+                expect(emitterRngState(all, 'a')).not.toEqual(emitterRngState(plain, 'a'))
             })
         })
     })

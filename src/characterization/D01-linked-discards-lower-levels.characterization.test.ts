@@ -45,7 +45,7 @@ const modifier = (
 describe('[D01] a Linked or modulated level discards the levels below it', () => {
     beforeEach(() => expect.hasAssertions())
 
-    test('[D01] Linked velocity with gravity 500 accumulates the gravity: vy = 250, y = 64.58', () => {
+    test('[D01] Linked velocity with gravity 500 accumulates the gravity: vy = 250, y = 62.5', () => {
         const trace = runTrace(
             singleLayer(
                 { kinetics: { velocity: { angle: 0, magnitude: linked } }, externalForces: { gravityFactor: 1 } },
@@ -55,16 +55,19 @@ describe('[D01] a Linked or modulated level discards the levels below it', () =>
             ANNEX,
         )
         const particle = trace.last.particles[0]
-        // formerly: y = 0 and vy = 8.33 (gravity only lasted one tick and did not displace).
-        // Accumulator = gravity; semi-implicit, dt = 1/60 s, k = 1..30: vy_k = 500 · k · dt and
-        // y = 500 · dt² · (30 · 31 / 2) = 500 / 3600 · 465 = 64.583. Same as a Fixed velocity.
+        // formerly: y = 0 and vy = 8.33 (gravity only lasted one tick and did not displace);
+        // then y = 64.58 (the position advanced by the velocity at the end of the step).
+        // Accumulator = gravity. The position advances by the mean of the velocities at the start
+        // and at the end of the step, so a constant acceleration is integrated exactly: with
+        // dt = 1/60 s, k = 1..30, vy_k = 500 · k · dt and the step moves 500 · dt² · (k - 1/2);
+        // y = 500 · dt² · (30² / 2) = ½ · 500 · 0.5² = 62.5. Same as a Fixed velocity.
         expect(particle.x).toBeCloseTo(50, 4)
-        expect(particle.y).toBeCloseTo(64.58, 2)
+        expect(particle.y).toBeCloseTo(62.5, 4)
         expect(particle.vx).toBeCloseTo(100, 6)
         expect(particle.vy).toBeCloseTo(250, 4)
     })
 
-    test('[D01] the same velocity Fixed does accumulate gravity (vy = 250, y = 64.58)', () => {
+    test('[D01] the same velocity Fixed does accumulate gravity (vy = 250, y = 62.5)', () => {
         const trace = runTrace(
             singleLayer(
                 { kinetics: { velocity: { angle: 0, magnitude: 100 } }, externalForces: { gravityFactor: 1 } },
@@ -73,9 +76,29 @@ describe('[D01] a Linked or modulated level discards the levels below it', () =>
             ),
             ANNEX,
         )
-        // formerly: y = 60.42 (explicit Euler; D04). Semi-implicit: 500 / 3600 · 465 = 64.583.
+        // formerly: y = 60.42 (explicit Euler), then 64.58 (semi-implicit). Mean of the velocities
+        // of the step: y = ½ · 500 · 0.5² = 62.5.
         expect(trace.last.particles[0].vy).toBeCloseTo(250, 4)
-        expect(trace.last.particles[0].y).toBeCloseTo(64.58, 2)
+        expect(trace.last.particles[0].y).toBeCloseTo(62.5, 4)
+    })
+
+    test('[D01] the same position at the end whatever the step: 1/30, 1/48, 1/60 and 1/144 s', () => {
+        // A constant acceleration is integrated exactly, so after 0.5 s the position does not depend
+        // on how the time was cut: y = ½ · 500 · 0.5² = 62.5 and x = 100 · 0.5 = 50 for every step.
+        for (const hz of [30, 48, 60, 144]) {
+            const trace = runTrace(
+                singleLayer(
+                    { kinetics: { velocity: { angle: 0, magnitude: linked } }, externalForces: { gravityFactor: 1 } },
+                    {},
+                    { globalParameters: [knob], externalForces: { gravity: 500 } },
+                ),
+                { deltaMS: 1000 / hz, frames: hz / 2 },
+            )
+            const particle = trace.last.particles[0]
+            expect(particle.x).toBeCloseTo(50, 4)
+            expect(particle.y).toBeCloseTo(62.5, 4)
+            expect(particle.vy).toBeCloseTo(250, 4)
+        }
     })
 
     test('[D01] a modulated alpha composes its alpha.velocity: the pulse fades', () => {
@@ -115,8 +138,9 @@ describe('[D01] a Linked or modulated level discards the levels below it', () =>
             { frames: 25 },
         )
         // formerly: 2 (the Linked value discarded the velocity and the acceleration).
-        // base 2 (knob = 1) + accumulator, integrated semi-implicitly: v_k = 2 + 6 · k · dt and
-        // accumulator = Σ v_k · dt for k = 1..25 = 2 · 0.5 + 6 · dt² · 325 = 1 + 0.78, with dt = 0.02 s.
-        expect(trace.last.particles[0].rotation).toBeCloseTo(3.78, 6)
+        // formerly: 3.78 (semi-implicit: accumulator = Σ v_k · dt for k = 1..25 = 2 · 0.5 + 6 · dt² · 325, dt = 0.02 s).
+        // Now the value advances by the mean of the velocities at the start and at the end of each step, which is exact under a constant
+        // acceleration: base 2 (knob = 1) + accumulator, accumulator = 2 · t + ½ · 6 · t² = 1 + 0.75 at t = 0.5 s.
+        expect(trace.last.particles[0].rotation).toBeCloseTo(3.75, 6)
     })
 })

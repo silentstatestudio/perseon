@@ -13,11 +13,11 @@ export type ParticleLimitStrategy = 'preventNew' | 'killOldest' | 'killRandom'
 
 /** How many particles an emitter may have alive at once, and what happens when it reaches the limit. */
 export interface CapacityOptions {
-    /** Maximum number of particles that can exist simultaneously */
+    /** Maximum number of particles that can exist simultaneously: a whole number. */
     maxAlive: number
     /** Strategy to apply when the pool is full */
     limitStrategy?: ParticleLimitStrategy
-    /** Initial number of particles to create in the pool */
+    /** Initial number of particles to create in the pool: a whole number. */
     initialPoolSize?: number
 }
 
@@ -35,7 +35,12 @@ export type ParticleSpawnStrategy = 'front' | 'back' | 'random'
 export interface EmissionOptions {
     /** Seconds a rate cycle lasts. Absent or 0, it never ends by itself. Not read by a burst. */
     duration?: SpawnNumber
-    /** Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read. */
+    /**
+     * Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read.
+     * A whole number: a fixed value, the bounds of a Range and the values of a List have no decimals, and a
+     * Range draws a whole number, each from its min to its max as likely (or shaped by its `distribution`).
+     * A Linked one gives the whole number nearest to what its curve gives (18.3 is 18, 18.5 is 19).
+     */
     count?: SpawnNumber
     /** Particles born per second. */
     rate?: SpawnNumber
@@ -47,7 +52,10 @@ export interface EmissionOptions {
 export interface InitialStateOptions {
     /** Seconds simulated inside `start()`, before the first frame is shown: the warm-up. */
     simulateTime?: SpawnNumber
-    /** Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`. */
+    /**
+     * Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`.
+     * A whole number, as `EmissionOptions.count` is.
+     */
     ensureAliveCount?: SpawnNumber
 }
 
@@ -60,15 +68,17 @@ export interface PlaybackOptions {
     /**
      * How many more times the cycle runs after the first. Absent or 0, once.
      * At the top of its domain (`EMITTER_OPTION_DOMAINS.repeat.max`), forever.
+     * A whole number, as `EmissionOptions.count` is.
      */
     repeat?: SpawnNumber
 }
 
 /**
  * How an emitter seeds itself when it does not inherit from the animation.
- * - `'fixed'`: always the same `seed`; `reset()` returns to it, so the emitter
- *   replays even when the animation as a whole does not.
- * - `'auto'`: a fresh random seed per construction — deliberately unrepeatable,
+ * - `'fixed'`: always the same `seed`; every session (a `play()`, a `reset()`)
+ *   returns to it, so the emitter replays even when the animation as a whole
+ *   does not.
+ * - `'auto'`: a new random seed every session — deliberately unrepeatable,
  *   even inside a seeded animation.
  */
 export type RandomnessSeedMode = 'fixed' | 'auto'
@@ -76,13 +86,15 @@ export type RandomnessSeedMode = 'fixed' | 'auto'
 /** The random seed of an emitter. */
 export interface RandomnessOptions {
     /**
-     * Absent → inherit the animation's seeding: a seed derived from
-     * `ParticleAnimationOptions.randomness.seed`, or none when the animation is
-     * unseeded. Deriving (rather than reusing the animation seed) is what keeps two
-     * emitters of the same animation from running identical streams.
+     * Absent → inherit the playback's seeding: a seed derived from the
+     * playback's (`play({ seed })`, or else
+     * `ParticleAnimationOptions.randomness.seed`), so it replays when that one
+     * is declared and varies every session when it is not. Deriving (rather
+     * than reusing the playback's seed) is what keeps two emitters of the same
+     * animation from running identical streams.
      */
     seedMode?: RandomnessSeedMode
-    /** Only read with `seedMode: 'fixed'`. */
+    /** Only read with `seedMode: 'fixed'`. A whole number from 0 to 4294967295; any other value does not load. */
     seed?: number
 }
 
@@ -90,10 +102,14 @@ export interface RandomnessOptions {
 export interface PerformanceOptions {
     /**
      * Most simulation steps per second. The time of the frames in between
-     * accumulates and is simulated in the next step. Defaults to 60.
+     * accumulates and is simulated in the next step. A step may leave up to a
+     * tenth of an interval early, so the rate can briefly exceed this by up to
+     * 11%. On an emitter, only a rate lower than the animation's gives it a
+     * cadence of its own; the same or a higher one follows the animation's.
+     * A whole number. Defaults to 60.
      */
     maxUpdateRate?: number
-    /** Most steps the warm-up (`initialState.simulateTime`) may take. */
+    /** Most steps the warm-up (`initialState.simulateTime`) may take: a whole number. */
     warmUpMaxTicks?: number
 }
 
@@ -114,7 +130,8 @@ export interface EmitterOptions {
     /**
      * Stable identifier for this emitter, supplied by the host (e.g. the
      * editor's emitter id). Exposed via `Emitter.id`, and how
-     * `PerseonPlayback.getEmitter` and `randomness.parentEmitterId` address it.
+     * `PerseonPlayback.getEmitter` addresses it. It also keys the seed the emitter
+     * derives when it inherits its seed (see `RandomnessSeedMode`).
      */
     id?: string
     /**

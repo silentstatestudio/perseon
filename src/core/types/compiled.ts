@@ -91,7 +91,7 @@ export interface RandomListSlotAllocator {
 export type CompiledRandomValueList<T> = {
     /** Index into the owner's `RandomListState`. Baked at compile time. */
     stateSlot: number
-    cumulativeWeights: Float32Array
+    cumulativeWeights: Float64Array
     totalWeight: number
 } & RandomValueList<T>
 
@@ -120,7 +120,10 @@ export type ParticleParameterUpdater = (options: CompiledParameterUpdateOptions)
  * emitter's particles come from several layers.
  *
  * It also carries `ParticlePhysicsOptions`, so the emitter hands it to
- * `updatePhysics` as is, with `elapsedSec` written once per tick.
+ * `updatePhysics` as is, with `elapsedSec` written once per tick, and the
+ * operations read the step there. The first advance of a particle born in
+ * the step, by its age, gets a second context of the same shape, with its
+ * own `elapsedSec`.
  *
  * Host callbacks never see it: they get a literal of their own, as before, so
  * a callback that re-enters the engine (a `start()` that warms up) rewrites
@@ -161,8 +164,12 @@ export interface ParticleEnvironment {
 
 /** A compiled operation run once when a particle is born. */
 export type ParticleSpawnOp = (p: ParticleItem, ctx: ParticleProgramContext) => void
-/** A compiled operation run on every particle every tick; `dt` is the step in seconds. */
-export type ParticleUpdateOp = (p: ParticleItem, dt: number, ctx: ParticleProgramContext) => void
+/**
+ * A compiled operation run on every particle every tick. The step, in seconds, is `ctx.elapsedSec`: read from
+ * the context rather than passed as an argument, because a fractional number that crosses a call the JavaScript
+ * engine does not inline is boxed, and these calls are not inlined: one box per operation, particle and step.
+ */
+export type ParticleUpdateOp = (p: ParticleItem, ctx: ParticleProgramContext) => void
 
 export type EmitterParameterSetter = (options: EmitterSetterOptions) => void
 

@@ -1,6 +1,7 @@
 import type { IParticleGroup, IRenderNode } from '../rendering'
 import type { CompiledParticleParameters, ParticleBlendMode, ParticleLayerOptions, RandomListState } from '../types'
 import type { LayerOptionPath, LayerOptionType } from '../types/optionPaths'
+import type { EmissionPath } from './EmissionPath'
 import type { Emitter } from './Emitter'
 import { ParameterHandle, UNGUARDED } from './ParameterHandle'
 import type { ParticleItem } from './ParticleItem'
@@ -74,6 +75,12 @@ export class ParticleLayer {
      */
     public transformX: number = 0
     public transformY: number = 0
+    /**
+     * The path `traceTo` draws on this layer's transform; `null` until its first call.
+     *
+     * @internal For its view's `transform`.
+     */
+    public transformPath: EmissionPath | null = null
 
     protected _node: IRenderNode
     /** The emitter this layer belongs to, which `option` names it through. */

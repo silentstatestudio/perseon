@@ -69,7 +69,7 @@
         },
         "randomness": {
             "$ref": "#/definitions/AnimationRandomnessOptions",
-            "description": "Seeding of the animation's own RNG, which samples the `'playback'` locals."
+            "description": "The seed of its playbacks: their `'playback'` locals, and every emitter that inherits."
         },
         "performance": {
             "$ref": "#/definitions/PerformanceOptions",
@@ -87,18 +87,18 @@
             "properties": {
                 "seed": {
                     "type": "number",
-                    "description": "Fixed seed for animation-scope sampling. With one, the animation replays identically and `reset()` returns to it; without one, a fresh random seed is drawn when the engine is constructed and a reset keeps rolling forward."
+                    "description": "Fixed seed of every playback (`play({ seed })` gives one playback another). With one, every play and every `reset()` is the same, except for emitters in `'auto'` seed mode, which vary every session whatever is declared; without one, each of them draws a new random seed and varies. A whole number from 0 to 4294967295; any other value does not load."
                 }
             },
             "additionalProperties": false,
-            "description": "Randomness of the animation itself — what drives the sampling of its `'playback'` locals. Emitters seed themselves separately (`EmitterOptions.randomness`)."
+            "description": "Randomness of the animation: the seed of its playbacks, which samples their `'playback'` locals and which every emitter that inherits derives its own seed from. An emitter can seed itself instead (`EmitterOptions.randomness`)."
         },
         "CapacityOptions": {
             "type": "object",
             "properties": {
                 "maxAlive": {
                     "type": "number",
-                    "description": "Maximum number of particles that can exist simultaneously"
+                    "description": "Maximum number of particles that can exist simultaneously: a whole number."
                 },
                 "limitStrategy": {
                     "$ref": "#/definitions/ParticleLimitStrategy",
@@ -106,7 +106,7 @@
                 },
                 "initialPoolSize": {
                     "type": "number",
-                    "description": "Initial number of particles to create in the pool"
+                    "description": "Initial number of particles to create in the pool: a whole number."
                 }
             },
             "required": [
@@ -333,7 +333,7 @@
                 "discrete",
                 "label"
             ],
-            "description": "What a custom parameter holds: `'continuous'` (any number of its domain), `'discrete'` (whole numbers) or `'label'` (one of a list of names)."
+            "description": "What a custom parameter holds: `'continuous'` (any number of its domain), `'discrete'` (whole numbers) or `'label'` (one of a list of names).\n\nA `'discrete'` value with decimals is rounded to the nearest whole number and clipped to the domain. A `'label'` is stored in the config as the index of its name in `domain`; the game sets it by name, never by number."
         },
         "CustomParameterValue": {
             "anyOf": [
@@ -361,7 +361,7 @@
                 },
                 "count": {
                     "$ref": "#/definitions/SpawnNumber",
-                    "description": "Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read."
+                    "description": "Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read. A whole number: a fixed value, the bounds of a Range and the values of a List have no decimals, and a Range draws a whole number, each from its min to its max as likely (or shaped by its `distribution`). A Linked one gives the whole number nearest to what its curve gives (18.3 is 18, 18.5 is 19)."
                 },
                 "rate": {
                     "$ref": "#/definitions/SpawnNumber",
@@ -410,7 +410,7 @@
             "properties": {
                 "id": {
                     "type": "string",
-                    "description": "Stable identifier for this emitter, supplied by the host (e.g. the editor's emitter id). Exposed via `Emitter.id`, and how `PerseonPlayback.getEmitter` and `randomness.parentEmitterId` address it."
+                    "description": "Stable identifier for this emitter, supplied by the host (e.g. the editor's emitter id). Exposed via `Emitter.id`, and how `PerseonPlayback.getEmitter` addresses it. It also keys the seed the emitter derives when it inherits its seed (see `RandomnessSeedMode`)."
                 },
                 "visible": {
                     "type": "boolean",
@@ -560,7 +560,7 @@
                 },
                 "ensureAliveCount": {
                     "$ref": "#/definitions/SpawnNumber",
-                    "description": "Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`."
+                    "description": "Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`. A whole number, as `EmissionOptions.count` is."
                 }
             },
             "additionalProperties": false,
@@ -990,11 +990,11 @@
             "properties": {
                 "maxUpdateRate": {
                     "type": "number",
-                    "description": "Most simulation steps per second. The time of the frames in between accumulates and is simulated in the next step. Defaults to 60."
+                    "description": "Most simulation steps per second. The time of the frames in between accumulates and is simulated in the next step. A step may leave up to a tenth of an interval early, so the rate can briefly exceed this by up to 11%. On an emitter, only a rate lower than the animation's gives it a cadence of its own; the same or a higher one follows the animation's. A whole number. Defaults to 60."
                 },
                 "warmUpMaxTicks": {
                     "type": "number",
-                    "description": "Most steps the warm-up (`initialState.simulateTime`) may take."
+                    "description": "Most steps the warm-up (`initialState.simulateTime`) may take: a whole number."
                 }
             },
             "additionalProperties": false,
@@ -1013,7 +1013,7 @@
                 },
                 "repeat": {
                     "$ref": "#/definitions/SpawnNumber",
-                    "description": "How many more times the cycle runs after the first. Absent or 0, once. At the top of its domain (`EMITTER_OPTION_DOMAINS.repeat.max`), forever."
+                    "description": "How many more times the cycle runs after the first. Absent or 0, once. At the top of its domain (`EMITTER_OPTION_DOMAINS.repeat.max`), forever. A whole number, as `EmissionOptions.count` is."
                 }
             },
             "additionalProperties": false,
@@ -1323,11 +1323,11 @@
             "properties": {
                 "seedMode": {
                     "$ref": "#/definitions/RandomnessSeedMode",
-                    "description": "Absent → inherit the animation's seeding: a seed derived from `ParticleAnimationOptions.randomness.seed`, or none when the animation is unseeded. Deriving (rather than reusing the animation seed) is what keeps two emitters of the same animation from running identical streams."
+                    "description": "Absent → inherit the playback's seeding: a seed derived from the playback's (`play({ seed })`, or else `ParticleAnimationOptions.randomness.seed`), so it replays when that one is declared and varies every session when it is not. Deriving (rather than reusing the playback's seed) is what keeps two emitters of the same animation from running identical streams."
                 },
                 "seed": {
                     "type": "number",
-                    "description": "Only read with `seedMode: 'fixed'`."
+                    "description": "Only read with `seedMode: 'fixed'`. A whole number from 0 to 4294967295; any other value does not load."
                 }
             },
             "additionalProperties": false,
@@ -1339,7 +1339,7 @@
                 "fixed",
                 "auto"
             ],
-            "description": "How an emitter seeds itself when it does not inherit from the animation.\n- `'fixed'`: always the same `seed`; `reset()` returns to it, so the emitter   replays even when the animation as a whole does not.\n- `'auto'`: a fresh random seed per construction — deliberately unrepeatable,   even inside a seeded animation."
+            "description": "How an emitter seeds itself when it does not inherit from the animation.\n- `'fixed'`: always the same `seed`; every session (a `play()`, a `reset()`)   returns to it, so the emitter replays even when the animation as a whole   does not.\n- `'auto'`: a new random seed every session — deliberately unrepeatable,   even inside a seeded animation."
         },
         "RectangleArea": {
             "type": "object",
@@ -1607,7 +1607,7 @@
                 },
                 "animationFPS": {
                     "type": "number",
-                    "description": "Frames per second. Defaults to 12."
+                    "description": "Frames per second: a whole number. Defaults to 12."
                 },
                 "animationLoop": {
                     "type": "boolean",
@@ -1615,7 +1615,7 @@
                 },
                 "startFrame": {
                     "type": "number",
-                    "description": "Starting frame for the animation. Undefined means it will start from the first frame. Can be set to a random frame by using value of -1."
+                    "description": "Starting frame for the animation. Undefined means it will start from the first frame. Can be set to a random frame by using value of -1. A whole number."
                 }
             },
             "required": [

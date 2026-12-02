@@ -69,8 +69,10 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
         // The derivation key of an emitter without id is its declaration index, fixed
         // when it is built: '0' on both paths.
         // formerly: the recycled one gave 5.169850043 (the key `String(emitters.length)` was '1' after `reseed`).
-        expect(newRotation).toBeCloseTo(1.6005555578, 6)
-        expect(recycledRotation).toBeCloseTo(1.6005555578, 6)
+        // formerly: 1.6005555578 on both paths, a draw of the emitter's single stream; the particle
+        // draws from a generator of its own now, seeded from the emitter's seed and its birth number.
+        expect(newRotation).toBeCloseTo(2.9584130463, 6)
+        expect(recycledRotation).toBeCloseTo(2.9584130463, 6)
     })
 
     test('[D15] each path is repeatable on its own: new matches new, recycled matches recycled', () => {
@@ -85,6 +87,11 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
         untilIdle(first.stage)
         first.stage.play({ seed: 5 })
         expect(rotations(first.stage.pump())).toEqual(rotations(first.recycled))
+
+        // And the seed reaches both paths: another one draws another sequence, new and recycled.
+        const other = newThenRecycled(config(), 6)
+        expect(rotations(other.fresh)[0]).not.toBeCloseTo(rotations(first.fresh)[0], 3)
+        expect(rotations(other.recycled)[0]).not.toBeCloseTo(rotations(first.recycled)[0], 3)
     })
 
     test('[D15] two anonymous emitters draw different sequences, new and recycled, the same ones on both paths', () => {
@@ -101,14 +108,17 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
         const [freshA, freshB] = rotations(fresh)
         const [recycledA, recycledB] = rotations(recycled)
 
-        expect(freshA).toBeCloseTo(1.6005555578, 6)
-        expect(freshB).toBeCloseTo(5.169850043, 6)
+        // formerly: 1.6005555578 and 5.169850043, draws of each emitter's single stream; each
+        // particle draws from a generator of its own now.
+        expect(freshA).toBeCloseTo(2.9584130463, 6)
+        expect(freshB).toBeCloseTo(0.3703882084, 6)
         expect(freshA).not.toBeCloseTo(freshB, 3)
 
         // formerly: after `reseed` both derived their stream from the same key and both gave
         // 5.6566963973 (`expect(recycledA).toBeCloseTo(recycledB, 12)`).
-        expect(recycledA).toBeCloseTo(1.6005555578, 6)
-        expect(recycledB).toBeCloseTo(5.169850043, 6)
+        // formerly: 1.6005555578 and 5.169850043 here too.
+        expect(recycledA).toBeCloseTo(2.9584130463, 6)
+        expect(recycledB).toBeCloseTo(0.3703882084, 6)
         expect(recycledA).not.toBeCloseTo(recycledB, 3)
     })
 
@@ -118,12 +128,16 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
         })
         const stage = createStage(config)
         stage.play({ seed: 5 })
-        stage.pump()
+        let previous = rotations(stage.pump())
         for (const seed of [6, 7]) {
             untilIdle(stage)
             stage.play({ seed })
             const [a, b] = rotations(stage.pump())
             expect(a).not.toBeCloseTo(b, 3)
+            // Each play runs on its own seed: neither emitter repeats what it drew on the play before.
+            expect(a).not.toBeCloseTo(previous[0], 3)
+            expect(b).not.toBeCloseTo(previous[1], 3)
+            previous = [a, b]
         }
     })
 
@@ -136,8 +150,10 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
 
         const { fresh, recycled } = newThenRecycled(config, 5)
         const [a, b] = rotations(recycled)
-        expect(a).toBeCloseTo(4.6637425809, 6)
-        expect(b).toBeCloseTo(2.1761404588, 6)
+        // formerly: 4.6637425809 and 2.1761404588, draws of each emitter's single stream; each
+        // particle draws from a generator of its own now.
+        expect(a).toBeCloseTo(2.0465380568, 6)
+        expect(b).toBeCloseTo(2.0498159551, 6)
         // The key is the id, so the new path and the recycled one agree here.
         // formerly: they agreed even though the new one sampled once more in the constructor.
         expect(rotations(fresh)).toEqual(rotations(recycled))
@@ -151,6 +167,11 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
         expect(rotations(recycled)).toEqual(rotations(fresh))
         expect(rotations(fresh)[0]).toBeGreaterThanOrEqual(0)
         expect(rotations(fresh)[0]).toBeLessThanOrEqual(100)
+
+        // The seed reaches both paths: another one gives another value, the same on each.
+        const other = newThenRecycled(playbackLocalRotation({ min: 0, max: 100 }), 6)
+        expect(rotations(other.recycled)).toEqual(rotations(other.fresh))
+        expect(rotations(other.fresh)[0]).not.toBeCloseTo(rotations(fresh)[0], 3)
     })
 
     test('[D15] a playback-scope random List read by a node gives a new playback and a recycled one the same pick', () => {
@@ -164,6 +185,18 @@ describe('[D15] RNG sequence of a new playback and of a recycled one', () => {
         expect(rotations(recycled)).toEqual(rotations(fresh))
         // 10, 20, 30 and 40 on a 0..100 domain mapped to 0..6 radians; the draw of seed 5 is the 30.
         expect(rotations(fresh)[0]).toBeCloseTo(1.8, 9)
+
+        // Seed 6 picks another one, the 20, on both paths: the pick follows the seed of the play
+        // (seeds 1 and 5 both pick the 30, so seed 5 alone could not tell).
+        const other = newThenRecycled(
+            playbackLocalRotation({
+                values: [{ value: 10 }, { value: 20 }, { value: 30 }, { value: 40 }],
+                selectionMode: 'random',
+            }),
+            6,
+        )
+        expect(rotations(other.fresh)[0]).toBeCloseTo(1.2, 9)
+        expect(rotations(other.recycled)[0]).toBeCloseTo(1.2, 9)
     })
 
     test('[D15] a playback-scope Range keeps the value its own seed gives, once per play, whichever path', () => {

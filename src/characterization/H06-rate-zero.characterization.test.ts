@@ -61,8 +61,12 @@ describe('[H06] rate 0 raised before the first tick', () => {
         })
         const control = run(6, undefined, 50)
 
-        // The first particle is out on the next frame, as in the control: [2, 3, 4, 5, 6, 5].
+        // formerly: [2, 3, 4, 5, 6, 5], the first particle born primed and each one drawn on the frame it
+        // completed its life. Derived: rate 50 gives one birth per 20 ms frame (1, 2, 3 …) and a life of 0.1 s is
+        // 5 frames, the last one not drawn: each particle is on screen 4 frames, so [1, 2, 3, 4, 4, 4].
+        // Same as the control, with the first particle on the first frame.
         expect(raised.alive).toEqual(control.alive)
-        expect(raised.alive[0]).toBe(2)
+        expect(raised.alive).toEqual([1, 2, 3, 4, 4, 4])
+        expect(raised.alive[0]).toBe(1)
     })
 })

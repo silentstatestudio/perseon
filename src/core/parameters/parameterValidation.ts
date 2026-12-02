@@ -64,6 +64,7 @@ import {
     POINT_FORCE_DOMAINS,
     SPRITE_ANIMATION_DOMAINS,
     TEXT_DOMAINS,
+    WHOLE_NUMBER_FIELDS,
 } from './parametersDefinitions'
 import { ParameterTypeChecker } from './ParameterTypeChecker'
 import { EMITTER_EVENT_TRIGGERS, PARTICLE_EVENT_TRIGGERS } from '../events'
@@ -161,6 +162,52 @@ export const assertParameterDomain = (name: string, value: number, domain: Numer
             name,
         )
     }
+}
+
+/**
+ * A value of a field that counts whole things (`WHOLE_NUMBER_FIELDS`), already
+ * in its domain: a `PerseonConfigError` when it has decimals, naming the value
+ * and what the field takes.
+ */
+export const assertWholeNumber = (name: string, value: number, domain: NumericDomain) => {
+    if (Number.isInteger(value)) return
+    throw new PerseonConfigError(
+        `Parameter ${name}: must be a whole number from ${domain.min} to ${domain.max} (got ${value})`,
+        name,
+    )
+}
+
+/**
+ * The numbers of a value of a field that counts whole things, as they come
+ * (before they are clipped to the domain): a fixed number, the bounds of a
+ * Range, the values of a List. A `PerseonConfigError` for the first one with
+ * decimals. Anything else (a Linked, a value of the wrong shape) is left to the
+ * field's own checks.
+ */
+export const assertWholeSpawnNumber = (name: string, value: unknown, domain: NumericDomain) => {
+    if (typeof value === 'number') return assertWholeNumber(name, value, domain)
+    if (typeof value !== 'object' || value === null) return
+    if (ParameterTypeChecker.isRandomValueList(value)) {
+        const entries = (value as RandomValueList<unknown>).values
+        if (!Array.isArray(entries)) return
+        for (let index = 0; index < entries.length; index++) {
+            const entry = entries[index] as { value?: unknown } | undefined
+            if (typeof entry?.value === 'number')
+                assertWholeNumber(`${name}.values[${index}].value`, entry.value, domain)
+        }
+        return
+    }
+    if (ParameterTypeChecker.isRandomValueRange(value)) {
+        const { min, max } = value as { min: unknown; max: unknown }
+        if (typeof min === 'number') assertWholeNumber(`${name}.min`, min, domain)
+        if (typeof max === 'number') assertWholeNumber(`${name}.max`, max, domain)
+    }
+}
+
+/** `assertParameterDomain`, and for a field that counts whole things, `assertWholeNumber`. */
+const assertFieldValue = (name: string, value: number, domain: NumericDomain, whole: boolean) => {
+    assertParameterDomain(name, value, domain)
+    if (whole) assertWholeNumber(name, value, domain)
 }
 
 /**
@@ -515,10 +562,20 @@ export const assertSpriteAnimationOptions = (name: string, sprite: SpriteAnimati
         )
     }
     if (sprite.animationFPS !== undefined) {
-        assertParameterDomain(`${name}.animationFPS`, sprite.animationFPS, SPRITE_ANIMATION_DOMAINS.animationFPS)
+        assertFieldValue(
+            `${name}.animationFPS`,
+            sprite.animationFPS,
+            SPRITE_ANIMATION_DOMAINS.animationFPS,
+            WHOLE_NUMBER_FIELDS.has('animationFPS'),
+        )
     }
     if (sprite.startFrame !== undefined) {
-        assertParameterDomain(`${name}.startFrame`, sprite.startFrame, SPRITE_ANIMATION_DOMAINS.startFrame)
+        assertFieldValue(
+            `${name}.startFrame`,
+            sprite.startFrame,
+            SPRITE_ANIMATION_DOMAINS.startFrame,
+            WHOLE_NUMBER_FIELDS.has('startFrame'),
+        )
         if (sprite.startFrame >= sprite.textures.length) {
             throw new PerseonConfigError(
                 `Parameter ${name}.startFrame: frame ${sprite.startFrame} is out of range for ${sprite.textures.length} texture(s)`,
@@ -541,11 +598,16 @@ export const assertTextureElement = (name: string, texture: TextureElement) => {
     assertSpriteAnimationOptions(name, texture as SpriteAnimationOptions)
 }
 
+/**
+ * @param whole whether the field counts whole things (`WHOLE_NUMBER_FIELDS`): its fixed value, the bounds
+ * of its Range and the values of its List must then be whole numbers. A Linked is worked out while it plays.
+ */
 export const assertSpawnNumber = (
     name: string,
     value: ModulatableNumber,
     domain: NumericDomain,
     ownParameterIds?: string[],
+    whole: boolean = false,
 ) => {
     if (ParameterTypeChecker.isModulatedValue(value)) {
         const modulated = value as ModulatedValue
@@ -555,7 +617,7 @@ export const assertSpawnNumber = (
                 `${name}.base`,
             )
         }
-        assertSpawnNumber(`${name}.base`, modulated.base, domain, ownParameterIds)
+        assertSpawnNumber(`${name}.base`, modulated.base, domain, ownParameterIds, whole)
         assertParameterModifiers(`${name}.modifiers`, modulated.modifiers)
         return
     }
@@ -576,15 +638,15 @@ export const assertSpawnNumber = (
                 v.weight ?? 1,
                 PARAMETER_OPTION_DOMAINS.randomListWeight,
             )
-            assertParameterDomain(`${name}.values[${index}].value`, v.value, domain)
+            assertFieldValue(`${name}.values[${index}].value`, v.value, domain, whole)
         }
     } else if (ParameterTypeChecker.isRandomValueRange(value)) {
         const randomRangeValue = value as RandomValueRange
         if (randomRangeValue.distribution) {
             assertCurveDefinition(`${name}.distribution`, randomRangeValue.distribution)
         }
-        assertParameterDomain(`${name}.min`, randomRangeValue.min, domain)
-        assertParameterDomain(`${name}.max`, randomRangeValue.max, domain)
+        assertFieldValue(`${name}.min`, randomRangeValue.min, domain, whole)
+        assertFieldValue(`${name}.max`, randomRangeValue.max, domain, whole)
         if (randomRangeValue.min > randomRangeValue.max) {
             throw new PerseonConfigError(
                 `Parameter ${name}.min (${randomRangeValue.min}) must not exceed max (${randomRangeValue.max})`,
@@ -592,7 +654,7 @@ export const assertSpawnNumber = (
             )
         }
     } else {
-        assertParameterDomain(name, value as number, domain)
+        assertFieldValue(name, value as number, domain, whole)
     }
 }
 
@@ -712,6 +774,7 @@ export const assertPlainSpawnNumber = (
     value: ModulatableNumber,
     domain: NumericDomain,
     ownParameterIds?: string[],
+    whole: boolean = false,
 ) => {
     if (typeof value !== 'number' && ParameterTypeChecker.isModulatedValue(value)) {
         throw new PerseonConfigError(
@@ -719,7 +782,7 @@ export const assertPlainSpawnNumber = (
             name,
         )
     }
-    assertSpawnNumber(name, value, domain, ownParameterIds)
+    assertSpawnNumber(name, value, domain, ownParameterIds, whole)
 }
 
 /**
@@ -735,7 +798,7 @@ export const assertEmitterNumberParameter = (name: string, value: SpawnNumber, p
         throw new Error(`No domain defined for emitter parameter ${name}`)
     }
 
-    assertPlainSpawnNumber(path, value, parameterDomain, [name])
+    assertPlainSpawnNumber(path, value, parameterDomain, [name], WHOLE_NUMBER_FIELDS.has(name))
 }
 
 /**
@@ -752,7 +815,7 @@ export const assertEmitterOptionNumber = (
         const got = typeof value === 'object' && value !== null ? 'an object' : String(value)
         throw new PerseonConfigError(`Parameter ${path}: must be a plain number (got ${got})`, path)
     }
-    assertParameterDomain(path, value, EMITTER_OPTION_DOMAINS[name])
+    assertFieldValue(path, value, EMITTER_OPTION_DOMAINS[name], WHOLE_NUMBER_FIELDS.has(name))
 }
 
 const assertEmitterPlainNumber = (name: string, value: unknown, path: string = name) => {
@@ -1510,7 +1573,7 @@ export const assertParticleAnimationOptions = (options: ParticleAnimationOptions
     }
 
     if (options.randomness?.seed !== undefined) {
-        assertEmitterOptionNumber('seed', options.randomness.seed, 'randomness.seed')
+        assertSeed('randomness.seed', options.randomness.seed)
     }
     if (options.performance) {
         if (options.performance.maxUpdateRate !== undefined) {
@@ -1697,7 +1760,7 @@ export const assertEmitterOptions = (
             assertOneOf(`${prefix}.randomness.seedMode`, options.randomness.seedMode, SEED_MODES)
         }
         if (options.randomness.seed !== undefined) {
-            assertEmitterOptionNumber('seed', options.randomness.seed, `${prefix}.randomness.seed`)
+            assertSeed(`${prefix}.randomness.seed`, options.randomness.seed)
             // A seed is only read in 'fixed' mode. Declaring one anywhere else
             // means the user expects a replay they will not get, so say so
             // instead of silently ignoring it — that silence is what made the
@@ -1767,6 +1830,40 @@ export const sanitizeRuntimeValue = (value: number, domain: NumericDomain) => {
     return clamp(value, domain.min, domain.max)
 }
 
+/**
+ * Whether `value` is a seed a playback can be given: a whole number in the
+ * domain of the `seed` option (`EMITTER_OPTION_DOMAINS.seed`, from 0 to
+ * 4294967295, in steps of 1). Not a number, `NaN`, an infinity, a number with
+ * decimals or one outside that domain is not.
+ */
+export const isSeed = (value: unknown): value is number => {
+    const domain = EMITTER_OPTION_DOMAINS.seed
+    return typeof value === 'number' && Number.isInteger(value) && value >= domain.min && value <= domain.max
+}
+
+/** How a value that is not a seed reads in a report: a string in quotes, an object as such. */
+export const describeNotSeed = (value: unknown): string => {
+    if (typeof value === 'string') return JSON.stringify(value)
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value === 'function') return 'a function'
+    if (typeof value === 'object' && value !== null) return 'an object'
+    return String(value)
+}
+
+/**
+ * A `randomness.seed` of the config, of the animation or of an emitter: a
+ * seed (`isSeed`), or a `PerseonConfigError` at `path` that names the value
+ * and the range. A number with decimals is not one either.
+ */
+const assertSeed = (path: string, value: unknown) => {
+    if (isSeed(value)) return
+    const domain = EMITTER_OPTION_DOMAINS.seed
+    throw new PerseonConfigError(
+        `Parameter ${path}: a seed is a whole number from ${domain.min} to ${domain.max} (got ${describeNotSeed(value)})`,
+        path,
+    )
+}
+
 export const sanitizeEmitterParameter = (name: string, value: number) => {
     const parameterDomain =
         (EMITTER_OPTION_DOMAINS as Record<string, NumericDomain>)[name] ||
@@ -1802,6 +1899,13 @@ export const sanitizeParticleParameter = (name: string, value: number) => {
  * once: for a compiled closure that clamps the same field on every particle and
  * tick. Gives the same values; a name with no domain throws on the first call,
  * as `sanitizeParticleParameter` does, not here.
+ *
+ * Written as comparisons, not through `clamp`: measured, the `Math.max` and
+ * `Math.min` of `clamp` made a step of these paths about twice as slow. Both
+ * give the very same number for every input, `NaN` included (it comes out as
+ * itself), except for a zero of the other sign at a bound that is itself a zero
+ * (`Math.max(0, -0)` is `0`): with a minimum of 0, `value <= min` gives that
+ * 0 too, and a domain with a minimum of -0 or a maximum of 0 keeps `clamp`.
  */
 export const particleParameterSanitizer = (name: string): ((value: number) => number) => {
     const parameterDomain = particleParameterDomain(name)
@@ -1812,5 +1916,7 @@ export const particleParameterSanitizer = (name: string): ((value: number) => nu
         }
     }
 
-    return (value) => sanitizeRuntimeValue(value, parameterDomain)
+    const { min, max } = parameterDomain
+    if (Object.is(min, -0) || max === 0) return (value) => sanitizeRuntimeValue(value, parameterDomain)
+    return (value) => (value <= min ? min : value >= max ? max : value)
 }

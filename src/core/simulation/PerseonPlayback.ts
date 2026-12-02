@@ -2,7 +2,7 @@ import type { AnimationData } from './AnimationData'
 import { EmitterView } from './EmitterView'
 import type { LocalParameterHandle } from './LocalParameterHandle'
 import type { ParameterHandle } from './ParameterHandle'
-import { PlaybackInstance, type PlaybackFinishedResult } from './PlaybackInstance'
+import { PlaybackInstance, playSeedOf, type PlaybackFinishedResult } from './PlaybackInstance'
 import type { PerseonIntegration } from './PerseonIntegration'
 import type { GlobalParameterRegistry } from './GlobalParameterRegistry'
 import { TransformFacade, type EmissionTransform } from './TransformFacade'
@@ -281,18 +281,15 @@ export class PerseonPlayback {
 
     // ── Clock ───────────────────────────────────────────────────────────────
 
-    /** The playback's seed, or `undefined` when it was not given one. */
+    /**
+     * The playback's declared seed: its `play({ seed })`, or else the
+     * animation's `randomness.seed`. With one, every session of the playback
+     * is the same, except for emitters in `'auto'` seed mode, which vary every
+     * session anyway. `undefined` when neither was given: then each session
+     * varies, on a seed of its own that this does not show.
+     */
     public get seed(): number | undefined {
         return this.instance.seed
-    }
-
-    /**
-     * The seed an inheriting emitter derives from the playback's.
-     *
-     * @internal
-     */
-    public deriveEmitterSeed(key: string): number | undefined {
-        return this.instance.deriveEmitterSeed(key)
     }
 
     /** Total simulated time in seconds. */
@@ -304,15 +301,18 @@ export class PerseonPlayback {
     public get maxUpdateRate(): number {
         return this.instance.maxUpdateRate
     }
-    /** Set the animation's simulation rate, in steps per second. A value that is not a positive number is not applied and is reported by the diagnostics policy; use `Infinity` for no limit. Positive values are clipped to 1–1,000,000, so `Infinity` reads back as 1,000,000. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set the animation's simulation rate, in steps per second. A value that is not a positive whole number (or `Infinity`) is not applied and is reported by the diagnostics policy; use `Infinity` for no limit. Positive values are clipped to 1–1,000,000, so `Infinity` reads back as 1,000,000. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set maxUpdateRate(value: number) {
         if (this.checkAlive('maxUpdateRate')) this.instance.maxUpdateRate = value
     }
 
     /**
      * The factor of this playback's simulated step, 1 by
-     * default: 0.2 is bullet time, 0 freezes it without pausing. The gate of
-     * `maxUpdateRate` counts real time. Throws a `PerseonConfigError` for a
+     * default: 0.2 is bullet time, 0 freezes it without pausing. It scales how
+     * long each step is, not how many there are: the gates of `maxUpdateRate`
+     * (the animation's and an emitter's own) count real time, and what they let
+     * through is multiplied by it. The warm-up before the first frame is not
+     * scaled. Throws a `PerseonConfigError` for a
      * negative or non-finite value, also in `play`/`prepare`.
      */
     public get timeScale(): number {
@@ -327,7 +327,7 @@ export class PerseonPlayback {
     public get warmUpMaxTicks(): number {
         return this.instance.warmUpMaxTicks
     }
-    /** Set the animation's warm-up tick budget. A value that is not a positive number is not applied and is reported by the diagnostics policy. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
+    /** Set the animation's warm-up tick budget. A value that is not a positive whole number is not applied and is reported by the diagnostics policy. Once the playback is over (`alive` is false), it does nothing and is reported by the diagnostics policy. */
     public set warmUpMaxTicks(value: number) {
         if (this.checkAlive('warmUpMaxTicks')) this.instance.warmUpMaxTicks = value
     }
@@ -375,12 +375,14 @@ export class PerseonPlayback {
     }
 
     /**
-     * Replace the seed this playback replays from (`PlaybackInstance.reseed`).
+     * Declare the seed this playback runs on (`PlaybackInstance.reseed`): `seed`, or else the animation's.
+     * A `seed` that is not one is told and ignored, as in `play({ seed })`.
      *
      * @internal What the pool does before handing an instance out again.
      */
     public reseed(seed: number | undefined) {
-        if (this.checkAlive('reseed()')) this.instance.reseed(seed)
+        if (!this.checkAlive('reseed()')) return
+        this.instance.reseed(playSeedOf(seed, 'reseed()', this.instance.data.sources.diagnostics))
     }
 
     /** Position of the whole animation within its parent. */
@@ -621,7 +623,8 @@ export class PerseonPlayback {
     // ── Playback ────────────────────────────────────────────────────────────
 
     /**
-     * Advance the simulation by `deltaMS`, as the ticker does.
+     * Advance the simulation by `deltaMS` of real time, through the same frame rate cap as the ticker does.
+     * Unlike the ticker's frames, a delta given by hand is not limited to 0.1 s per call.
      *
      * @internal For hosts and tests that drive the instance by hand.
      */

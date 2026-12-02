@@ -217,6 +217,10 @@ export interface ModulatorOptions {
 /**
  * What a custom parameter holds: `'continuous'` (any number of its domain),
  * `'discrete'` (whole numbers) or `'label'` (one of a list of names).
+ *
+ * A `'discrete'` value with decimals is rounded to the nearest whole number and
+ * clipped to the domain. A `'label'` is stored in the config as the index of its
+ * name in `domain`; the game sets it by name, never by number.
  */
 export type CustomParameterType = 'continuous' | 'discrete' | 'label'
 

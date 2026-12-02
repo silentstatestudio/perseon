@@ -36,7 +36,7 @@ Shape of a Perseon animation file (format 3). A file that passes this schema can
 | `externalForces` | [ExternalForcesOptions](#externalforcesoptions) |  | Gravity / damping / wind, shared by every emitter. |
 | `globalParameters` | list of [GlobalParameterOption](#globalparameteroption) |  | Values the game sets (`setGlobalParameter`). Each one holds its `value` until then. |
 | `localParameters` | list of [CustomParameterOption](#customparameteroption) |  | The animation's locals, declared once for every emitter and layer. Their `sampleScope` says when they are drawn; names are shared with the globals. |
-| `randomness` | [AnimationRandomnessOptions](#animationrandomnessoptions) |  | Seeding of the animation's own RNG, which samples the `'playback'` locals. |
+| `randomness` | [AnimationRandomnessOptions](#animationrandomnessoptions) |  | The seed of its playbacks: their `'playback'` locals, and every emitter that inherits. |
 | `performance` | [PerformanceOptions](#performanceoptions) |  | Frame-rate cap for the whole simulation. |
 
 ## Definitions
@@ -51,7 +51,7 @@ Multi-layer: declare one or more particle parameter sets in `particles`. Each on
 
 | Field | Type | Required | What it is |
 |---|---|---|---|
-| `id` | string |  | Stable identifier for this emitter, supplied by the host (e.g. the editor's emitter id). Exposed via `Emitter.id`, and how `PerseonPlayback.getEmitter` and `randomness.parentEmitterId` address it. |
+| `id` | string |  | Stable identifier for this emitter, supplied by the host (e.g. the editor's emitter id). Exposed via `Emitter.id`, and how `PerseonPlayback.getEmitter` addresses it. It also keys the seed the emitter derives when it inherits its seed (see `RandomnessSeedMode`). |
 | `visible` | boolean |  | Whether this emitter is drawn when its playback is built or comes back from its pool. Defaults to `true`. Hidden, it still spawns, simulates, counts and fires its events. Live: `Emitter.visible`. |
 | `particles` | [RandomValueListOfParticleLayerOptions](#randomvaluelistofparticlelayeroptions) or [ParticleLayerOptions](#particlelayeroptions) | yes | One or more Particle Layers. The pool, live list, and order strategy do not differentiate between layers — they operate over the union. |
 | `eventBindings` | [EmitterEventBindings](#emittereventbindings) |  | This emitter's bindings: registered event name → the emitter trigger that fires it (`onEmitStart`, `onEmitStop` or `onFinished`). The names themselves are registered on the engine (`ParticleAnimationOptions.events`). |
@@ -122,9 +122,9 @@ A texture that changes while the particle lives: a list of frames shown one afte
 | Field | Type | Required | What it is |
 |---|---|---|---|
 | `textures` | list of [SingleTextureOption](#singletextureoption) | yes | The frames, in order, each a texture id. |
-| `animationFPS` | number |  | Frames per second. Defaults to 12. |
+| `animationFPS` | number |  | Frames per second: a whole number. Defaults to 12. |
 | `animationLoop` | boolean |  | Whether it starts again after the last frame. Defaults to `true`. |
-| `startFrame` | number |  | Starting frame for the animation. Undefined means it will start from the first frame. Can be set to a random frame by using value of -1. |
+| `startFrame` | number |  | Starting frame for the animation. Undefined means it will start from the first frame. Can be set to a random frame by using value of -1. A whole number. |
 
 ### RandomValueListOfTextureElement
 
@@ -599,9 +599,9 @@ How many particles an emitter may have alive at once, and what happens when it r
 
 | Field | Type | Required | What it is |
 |---|---|---|---|
-| `maxAlive` | number | yes | Maximum number of particles that can exist simultaneously |
+| `maxAlive` | number | yes | Maximum number of particles that can exist simultaneously: a whole number. |
 | `limitStrategy` | [ParticleLimitStrategy](#particlelimitstrategy) |  | Strategy to apply when the pool is full |
-| `initialPoolSize` | number |  | Initial number of particles to create in the pool |
+| `initialPoolSize` | number |  | Initial number of particles to create in the pool: a whole number. |
 
 ### ParticleLimitStrategy
 
@@ -619,7 +619,7 @@ One emission cycle. Two shapes: a burst (`count` above 0) spawns `count` particl
 | Field | Type | Required | What it is |
 |---|---|---|---|
 | `duration` | [SpawnNumber](#spawnnumber) |  | Seconds a rate cycle lasts. Absent or 0, it never ends by itself. Not read by a burst. |
-| `count` | [SpawnNumber](#spawnnumber) |  | Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read. |
+| `count` | [SpawnNumber](#spawnnumber) |  | Particles of a burst, all born in the same step. Above 0, the cycle is a burst and `rate` is not read. A whole number: a fixed value, the bounds of a Range and the values of a List have no decimals, and a Range draws a whole number, each from its min to its max as likely (or shaped by its `distribution`). A Linked one gives the whole number nearest to what its curve gives (18.3 is 18, 18.5 is 19). |
 | `rate` | [SpawnNumber](#spawnnumber) |  | Particles born per second. |
 | `spawnStrategy` | [ParticleSpawnStrategy](#particlespawnstrategy) |  | Where a new particle is drawn among the live ones of its layer. Defaults to `'back'`. |
 
@@ -636,7 +636,7 @@ What an emitter has already done by the time it is first shown.
 | Field | Type | Required | What it is |
 |---|---|---|---|
 | `simulateTime` | [SpawnNumber](#spawnnumber) |  | Seconds simulated inside `start()`, before the first frame is shown: the warm-up. |
-| `ensureAliveCount` | [SpawnNumber](#spawnnumber) |  | Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`. |
+| `ensureAliveCount` | [SpawnNumber](#spawnnumber) |  | Least number of live particles after the warm-up: what is missing is spawned at once, up to `maxAlive`. A whole number, as `EmissionOptions.count` is. |
 
 ### PlaybackOptions
 
@@ -646,7 +646,7 @@ When an emission cycle starts and how it repeats. Only a cycle that ends (a burs
 |---|---|---|---|
 | `startDelay` | [SpawnNumber](#spawnnumber) |  | Seconds the emitter waits, once started, before its first cycle. |
 | `interval` | [SpawnNumber](#spawnnumber) |  | Seconds between the end of a cycle and the start of the next. |
-| `repeat` | [SpawnNumber](#spawnnumber) |  | How many more times the cycle runs after the first. Absent or 0, once. At the top of its domain (`EMITTER_OPTION_DOMAINS.repeat.max`), forever. |
+| `repeat` | [SpawnNumber](#spawnnumber) |  | How many more times the cycle runs after the first. Absent or 0, once. At the top of its domain (`EMITTER_OPTION_DOMAINS.repeat.max`), forever. A whole number, as `EmissionOptions.count` is. |
 
 ### RandomnessOptions
 
@@ -654,14 +654,14 @@ The random seed of an emitter.
 
 | Field | Type | Required | What it is |
 |---|---|---|---|
-| `seedMode` | [RandomnessSeedMode](#randomnessseedmode) |  | Absent → inherit the animation's seeding: a seed derived from `ParticleAnimationOptions.randomness.seed`, or none when the animation is unseeded. Deriving (rather than reusing the animation seed) is what keeps two emitters of the same animation from running identical streams. |
-| `seed` | number |  | Only read with `seedMode: 'fixed'`. |
+| `seedMode` | [RandomnessSeedMode](#randomnessseedmode) |  | Absent → inherit the playback's seeding: a seed derived from the playback's (`play({ seed })`, or else `ParticleAnimationOptions.randomness.seed`), so it replays when that one is declared and varies every session when it is not. Deriving (rather than reusing the playback's seed) is what keeps two emitters of the same animation from running identical streams. |
+| `seed` | number |  | Only read with `seedMode: 'fixed'`. A whole number from 0 to 4294967295; any other value does not load. |
 
 ### RandomnessSeedMode
 
 How an emitter seeds itself when it does not inherit from the animation.
-- `'fixed'`: always the same `seed`; `reset()` returns to it, so the emitter   replays even when the animation as a whole does not.
-- `'auto'`: a fresh random seed per construction — deliberately unrepeatable,   even inside a seeded animation.
+- `'fixed'`: always the same `seed`; every session (a `play()`, a `reset()`)   returns to it, so the emitter replays even when the animation as a whole   does not.
+- `'auto'`: a new random seed every session — deliberately unrepeatable,   even inside a seeded animation.
 
 One of: `fixed`, `auto`.
 
@@ -671,8 +671,8 @@ Limits on simulation work, for the whole animation (`ParticleAnimationOptions.pe
 
 | Field | Type | Required | What it is |
 |---|---|---|---|
-| `maxUpdateRate` | number |  | Most simulation steps per second. The time of the frames in between accumulates and is simulated in the next step. Defaults to 60. |
-| `warmUpMaxTicks` | number |  | Most steps the warm-up (`initialState.simulateTime`) may take. |
+| `maxUpdateRate` | number |  | Most simulation steps per second. The time of the frames in between accumulates and is simulated in the next step. A step may leave up to a tenth of an interval early, so the rate can briefly exceed this by up to 11%. On an emitter, only a rate lower than the animation's gives it a cadence of its own; the same or a higher one follows the animation's. A whole number. Defaults to 60. |
+| `warmUpMaxTicks` | number |  | Most steps the warm-up (`initialState.simulateTime`) may take: a whole number. |
 
 ### RegionOptions
 
@@ -738,6 +738,8 @@ A value the game sets (`setGlobalParameter`). Just one value, without modes: any
 
 What a custom parameter holds: `'continuous'` (any number of its domain), `'discrete'` (whole numbers) or `'label'` (one of a list of names).
 
+A `'discrete'` value with decimals is rounded to the nearest whole number and clipped to the domain. A `'label'` is stored in the config as the index of its name in `domain`; the game sets it by name, never by number.
+
 One of: `continuous`, `discrete`, `label`.
 
 ### NumericDomain
@@ -794,11 +796,11 @@ One of: `playback`, `emitter`, `particle`.
 
 ### AnimationRandomnessOptions
 
-Randomness of the animation itself — what drives the sampling of its `'playback'` locals. Emitters seed themselves separately (`EmitterOptions.randomness`).
+Randomness of the animation: the seed of its playbacks, which samples their `'playback'` locals and which every emitter that inherits derives its own seed from. An emitter can seed itself instead (`EmitterOptions.randomness`).
 
 | Field | Type | Required | What it is |
 |---|---|---|---|
-| `seed` | number |  | Fixed seed for animation-scope sampling. With one, the animation replays identically and `reset()` returns to it; without one, a fresh random seed is drawn when the engine is constructed and a reset keeps rolling forward. |
+| `seed` | number |  | Fixed seed of every playback (`play({ seed })` gives one playback another). With one, every play and every `reset()` is the same, except for emitters in `'auto'` seed mode, which vary every session whatever is declared; without one, each of them draws a new random seed and varies. A whole number from 0 to 4294967295; any other value does not load. |
 
 ## Ranges
 

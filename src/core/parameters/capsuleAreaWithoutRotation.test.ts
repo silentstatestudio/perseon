@@ -32,7 +32,11 @@ describe('a capsule area without a rotation', () => {
         const draw = (area: ShapeArea) => {
             const sampler = pickAreaSampler(area)
             const rng = new SeededRNG(7)
-            return Array.from({ length: 40 }, () => sampler(rng))
+            const out = new Float64Array(2)
+            return Array.from({ length: 40 }, () => {
+                sampler(rng, out)
+                return { x: out[0], y: out[1] }
+            })
         }
         const without = draw(withoutRotation)
         expect(without).toEqual(draw(withRotation))

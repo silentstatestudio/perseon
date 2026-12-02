@@ -131,12 +131,16 @@ export class PerseonIntegration<TParent = unknown> {
 
     /**
      * The game's value of the global `id` for every animation that declares
-     * it, before or after this call. Each one
-     * reads it clipped to the domain IT declares (a label, as its index
-     * there) from its next tick on. A label an animation does not declare,
-     * or a value of the other type (a label for a number global, a number for
-     * a label one), leaves that animation's global at its `value`, and that
-     * animation says so, once per global.
+     * it, before or after this call. Each one reads it from its next tick on,
+     * as the type IT declares takes it: a `'continuous'` global, a number
+     * clipped to its domain; a `'discrete'` one, a number rounded to the
+     * nearest whole number, then clipped; a `'label'` one, the name of one of
+     * its labels, as its index there. A clip is told, a rounding is not. A
+     * label an animation does not declare (the warning names it and the
+     * labels there are), or a value of the other type (a label for a number
+     * global, a number for a label one), sends that animation's global back
+     * to the `value` it declares, as if the game had not set it (not to the
+     * last value the game set), and that animation says so, once per global.
      *
      * Meant for every frame: nothing is allocated once `id` was set. An id no
      * live animation declares is kept for the animations that come, and not

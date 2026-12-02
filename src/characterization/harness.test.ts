@@ -32,7 +32,7 @@ describe('runTrace', () => {
 
     test('the velocity is what the engine holds, not the mean over the step', () => {
         // The reference setup: 1000/60 ms × 30 frames = 0.5 s under gravity
-        // 500. A finite difference would report the step mean (241.67), not 250.
+        // 500. A finite difference would report the step mean (245.83), not 250.
         const trace = runTrace(
             singleLayer(
                 { kinetics: { velocity: { angle: 0, magnitude: 100 } }, externalForces: { gravityFactor: 1 } },
@@ -79,7 +79,7 @@ describe('runTrace', () => {
             play: { x: 500, y: 500 },
             beforeFrame: (frame, playback) => {
                 // Before anything is born, so it reads the same whether moving an
-                // emitter moves the living (today, D27) or only what is born after.
+                // emitter moves the living (formerly) or only what is born after (today, D27).
                 if (frame === 1) moveEmitter(playback, 'b', 30, -10)
             },
         })
@@ -131,7 +131,7 @@ describe('createStage', () => {
         const [unseeded, second] = rotations([undefined, undefined])
         expect(rotations([5])[0]).toBe(seeded)
         expect(seeded).not.toBe(unseeded)
-        // The derived sequence is still consumed by a seeded play.
+        // A seeded play does not shift the plays after it: they keep the animation's seed.
         expect(after).toBe(second)
     })
 

@@ -11,7 +11,6 @@ import type {
     ColorGradientSegment,
 } from '../../types'
 import type { SeededRNG } from '../../utils/SeededRNG'
-import { clamp } from '../../utils'
 import { ParameterSampler } from '../ParameterSampler'
 import { ParameterTypeChecker } from '../ParameterTypeChecker'
 import { compileRandomValueList } from './lists'
@@ -79,7 +78,10 @@ export function compileColorGradient(gradient: ColorGradientDefinition, sources:
 
     return (p, ctx) => {
         const sourceValue = readSource(p, ctx.emitter)
-        const x = clamp(Number.isFinite(sourceValue) ? sourceValue : p.lifeProgress || 0, minStop, maxStop)
+        const source = Number.isFinite(sourceValue) ? sourceValue : p.lifeProgress || 0
+        // Comparisons, not `clamp`: its `Math.max` and `Math.min` made this read about twice as slow (measured).
+        // The color is the same: the two differ only in the sign of a zero, which gives the same tint.
+        const x = source <= minStop ? minStop : source >= maxStop ? maxStop : source
         return ParameterSampler.sampleColorFromGradient(segments, x)
     }
 }
@@ -93,13 +95,15 @@ export function compileColorGradient(gradient: ColorGradientDefinition, sources:
  */
 export function compileColorRandomRange(range: ColorRandomRange): (rng: SeededRNG) => number {
     const segments = buildGradientSegments(range.stops)
-    const samplePosition = ParameterSampler.randomValueFromRange({
-        min: 0,
-        max: 1,
-        distribution: range.distribution,
-    })
+    // `randomValueFromRange` over [0, 1], written out: through a sampler of its own the position was boxed at
+    // every birth as soon as one process drew colors from both kinds of range. The same draw and the same
+    // number (`x · 1 + 0` is `x` for every draw, all of them in [0, 1]).
+    const density = ParameterSampler.densityOf({ min: 0, max: 1, distribution: range.distribution })
+    if (density === null) return (rng) => ParameterSampler.sampleColorFromGradient(segments, rng.next())
 
-    return (rng) => ParameterSampler.sampleColorFromGradient(segments, samplePosition(rng))
+    const { xs, cdf } = density
+    return (rng) =>
+        ParameterSampler.sampleColorFromGradient(segments, ParameterSampler.sampleDensity(xs, cdf, rng.next()))
 }
 
 export function compileColor(options: ParticleLayerOptions, setters: CompiledParticleParameters) {
@@ -118,7 +122,7 @@ export function compileColor(options: ParticleLayerOptions, setters: CompiledPar
             options.color.value as ColorGradientDefinition,
             setters.sources,
         )
-        liveSetters.set('color.value', (p, _dt, ctx) => {
+        liveSetters.set('color.value', (p, ctx) => {
             p.tint = colorUpdateFunction(p, ctx)
         })
     } else {

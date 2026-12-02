@@ -6,9 +6,8 @@ import type {
     CompiledParticleInitOptions,
     ParameterUpdateOptions,
     ParameterInitOptions,
-    ParticlePhysicsOptions,
+    ParticleProgramContext,
     ParticleSpriteAnimationParameters,
-    ParticleEnvironment,
     KillBehavior,
     SpriteAnimationTexturesOptions,
 } from '../types'
@@ -17,6 +16,9 @@ import { DAMPING_CONFIG } from '../parameters/parametersDefinitions'
 import type { IParticleVisualState, IShape, ITextureRef, IRenderer } from '../rendering'
 import { EMPTY_TEXTURE_REF } from '../rendering'
 import { pointForceIdOf } from '../parameters/programLayout'
+
+/** Below this squared speed damping is skipped (see `DAMPING_CONFIG.minSpeed`). */
+const MIN_DAMPED_SPEED_SQ = DAMPING_CONFIG.minSpeed * DAMPING_CONFIG.minSpeed
 
 // Not `implements PoolItem`: the pool's `init` is engine-only and left out of the
 // published declarations, so the pool checks the shape where it is built instead.
@@ -226,7 +228,7 @@ export class ParticleItem implements IParticleVisualState {
         return this.currentLife
     }
 
-    /** The random value drawn for this particle at birth, from its emitter's generator. */
+    /** A random value of this particle, from 0 (inclusive) to 1 (exclusive): drawn at birth from its own generator. */
     public get seed(): number {
         return this._seed
     }
@@ -342,6 +344,8 @@ export class ParticleItem implements IParticleVisualState {
         // Once per pooled item at most: every later birth finds it big enough.
         if (this.mem.length < compiledParameters.layout.size) this.mem = new Float64Array(emitter.particleMemSize)
 
+        // The generator of the births, which the emitter reseeded with this particle's seed: with
+        // several layers its first draw chose the layer, and the draws that follow are the particle's own.
         this._seed = ctx.rng.next()
         this.sourceParticleId = compiledParameters.id
         this.layer = layer
@@ -351,12 +355,11 @@ export class ParticleItem implements IParticleVisualState {
         this._listState = listState
         ctx.listState = listState
 
-        // The three levels of the emission transform, read now and kept:
-        // where it is born when the layer declares no position, and what the
-        // position setters add to theirs.
-        const playback = emitter.playback
-        this.x = this.bornX = layer.transformX + emitter.transformX + playback.transformX
-        this.y = this.bornY = layer.transformY + emitter.transformY + playback.transformY
+        // The origin of the birth, which the emitter worked out from the three levels of the emission
+        // transform and their paths, kept: where it is born when the layer declares no position, and
+        // what the position setters add to theirs.
+        this.x = this.bornX = emitter.birthX
+        this.y = this.bornY = emitter.birthY
 
         const ops = compiledParameters.onSpawnSetters
         for (let i = 0; i < ops.length; i++) ops[i](this, ctx)
@@ -366,14 +369,14 @@ export class ParticleItem implements IParticleVisualState {
         // `emitter` is the one of the generation in force, not the engine's own.
         const hostOnInit = compiledParameters.onInit
         if (hostOnInit !== null) {
-            hostOnInit({ particle: this, emitter: emitter.hookEmitter, rng: emitter.getRng(), listState })
+            hostOnInit({ particle: this, emitter: emitter.hookEmitter, rng: ctx.rng, listState })
         }
 
         // Only when overridden, so a plain particle builds no literal for an
         // empty call. Read off the instance, not the class: an override can be
         // an instance field (`onInit = () => …`), which no prototype shows.
         if (this.onInit !== BASE_ON_INIT) {
-            this.onInit({ particle: this, emitter: emitter.hookEmitter, rng: emitter.getRng() })
+            this.onInit({ particle: this, emitter: emitter.hookEmitter, rng: ctx.rng })
         }
     }
 
@@ -426,33 +429,35 @@ export class ParticleItem implements IParticleVisualState {
      */
     public updatePhysics(...reserved: never[]): never
     /**
-     * Updates the particle's physics, visual properties, and lifecycle.
+     * Updates the particle's physics, visual properties, and lifecycle by
+     * `ctx.elapsedSec`: the whole step, or, in the step the particle is
+     * born in, its age (what is left of the step after its instant, never 0).
+     * The operations of its program get `ctx` itself and read the step there.
      *
      * @internal The engine's, every tick: a host's own step goes in `onUpdate`.
      */
-    public updatePhysics(options: ParticlePhysicsOptions): void
-    public updatePhysics(options: ParticlePhysicsOptions) {
-        const { elapsedSec, emitter } = options
-        const ctx = emitter.particleContext
+    public updatePhysics(ctx: ParticleProgramContext): void
+    public updatePhysics(ctx: ParticleProgramContext) {
+        const { elapsedSec, emitter } = ctx
 
         this.currentLife += elapsedSec
         this.lifeProgress = this.lifetime === 0 ? 0 : Math.min(this.currentLife / this.lifetime, 1)
 
-        // The layer's program, read through the layer: one context for the whole emitter, pointed at this
-        // particle's list memory, and positional arguments — no literal per op.
+        // The layer's program, read through the layer: one context, pointed at this particle's list memory,
+        // and positional arguments — no literal per op.
         // No layer means a host callback already sent this particle back to
         // the pool this tick: it runs no program, as before.
         const layer = this.layer
         if (layer !== null) {
             const { onUpdateSetters: ops, onUpdate: hostOnUpdate } = layer.compiledParameters
             ctx.listState = this._listState
-            for (let i = 0; i < ops.length; i++) ops[i](this, elapsedSec, ctx)
+            for (let i = 0; i < ops.length; i++) ops[i](this, ctx)
             if (hostOnUpdate !== null) {
                 hostOnUpdate({
                     particle: this,
                     elapsedSec,
                     emitter: emitter.hookEmitter,
-                    rng: emitter.getRng(),
+                    rng: ctx.rng,
                     listState: this._listState,
                 })
             }
@@ -462,64 +467,81 @@ export class ParticleItem implements IParticleVisualState {
 
         // Same check as `onInit`'s, on the instance.
         if (this.onUpdate !== BASE_ON_UPDATE) {
-            this.onUpdate({ elapsedSec, particle: this, emitter: emitter.hookEmitter, rng: emitter.getRng() })
+            this.onUpdate({ elapsedSec, particle: this, emitter: emitter.hookEmitter, rng: ctx.rng })
         }
     }
 
     /**
-     * Reserved for the engine, which adds the playback's gravity, damping and
+     * Reserved for the engine, which integrates the playback's gravity, damping and
      * wind through it. Declaring a member of this name is a compile error, and
      * there is nothing to call.
      */
     public updateEnvironment(...reserved: never[]): never
     /**
-     * Adds the playback's uniform forces (gravity, damping, wind) to the
-     * velocity. Part of the kinetics integration (`a → v` with the forces,
-     * before the clamp and `v → x`), which calls it with the context's `env`.
+     * Integrates the continuous forces into the velocity over `elapsedSec`: the
+     * acceleration, the playback's gravity and wind as two half impulses, and
+     * between them the playback's damping (drag proportional to the square of
+     * the speed) solved exactly, `v / (1 + c·|v|·elapsedSec)`. With the
+     * position advancing by the mean of the velocity before and after, the
+     * result barely depends on the step size. Part of the kinetics integration
+     * (before the clamp), which calls it with its context.
      *
+     * The step and the forces are read from `ctx` (`elapsedSec`, `env`) rather
+     * than handed as arguments: a fractional argument of a call the JavaScript
+     * engine does not inline is boxed, and once the integration grows past what
+     * the engine inlines, this call is not (measured: a box per particle and step).
+     *
+     * @param ownAcceleration whether to integrate the particle's own acceleration along with the forces: false when
+     * its layer declares none, so a value a host wrote by hand is not integrated.
      * @internal For the compiled integration.
      */
-    public updateEnvironment(elapsedSec: number, env: ParticleEnvironment): void
-    public updateEnvironment(elapsedSec: number, env: ParticleEnvironment) {
+    public updateEnvironment(ctx: Pick<ParticleProgramContext, 'elapsedSec' | 'env'>, ownAcceleration: boolean): void
+    public updateEnvironment(ctx: Pick<ParticleProgramContext, 'elapsedSec' | 'env'>, ownAcceleration: boolean) {
+        const elapsedSec = ctx.elapsedSec
+        const env = ctx.env
+        let accelerationX = ownAcceleration ? this.accelerationX : 0
+        let accelerationY = ownAcceleration ? this.accelerationY : 0
         const gravity = env.gravity
         if (gravity && this.gravityFactor) {
-            this.velocityY += gravity * this.gravityFactor * elapsedSec
+            accelerationY += gravity * this.gravityFactor
         }
+        if (this.windFactor) {
+            const wind = env.wind
+            accelerationX += wind.x * this.windFactor
+            accelerationY += wind.y * this.windFactor
+        }
+        const halfX = 0.5 * accelerationX * elapsedSec
+        const halfY = 0.5 * accelerationY * elapsedSec
+        let velocityX = this.velocityX + halfX
+        let velocityY = this.velocityY + halfY
 
         const dampingCoef = env.dampingCoefficient
         if (dampingCoef && this.dampingFactor) {
-            const speedSq = this.velocityX * this.velocityX + this.velocityY * this.velocityY
-            const minSpeedSq = DAMPING_CONFIG.minSpeed * DAMPING_CONFIG.minSpeed
-            if (speedSq > minSpeedSq) {
-                const speed = Math.sqrt(speedSq)
-                const factor = Math.exp(-dampingCoef * this.dampingFactor * speed * elapsedSec)
-                this.velocityX *= factor
-                this.velocityY *= factor
+            const speedSq = velocityX * velocityX + velocityY * velocityY
+            if (speedSq > MIN_DAMPED_SPEED_SQ) {
+                const factor = 1 / (1 + dampingCoef * this.dampingFactor * Math.sqrt(speedSq) * elapsedSec)
+                velocityX *= factor
+                velocityY *= factor
             }
         }
 
-        if (this.windFactor) {
-            const wind = env.wind
-            if (wind.x) {
-                this.velocityX += wind.x * this.windFactor * elapsedSec
-            }
-            if (wind.y) {
-                this.velocityY += wind.y * this.windFactor * elapsedSec
-            }
-        }
+        this.velocityX = velocityX + halfX
+        this.velocityY = velocityY + halfY
     }
 
     /**
      * Called once when the particle is born, after the engine has set it up and
      * after its layer's `ParticleLayerOptions.onInit`. Empty here: a
      * `ParticleClass` overrides it, as a method or as an arrow-function field.
-     * @param _options the particle, its emitter and the emitter's random generator.
+     * @param _options the particle, its emitter and the particle's random generator.
      */
     public onInit(_options: ParameterInitOptions) {}
     /**
      * Called on every tick the particle lives, after the engine has stepped it
      * and after its layer's `ParticleLayerOptions.onUpdate`. Empty here, as `onInit`.
-     * @param _options the seconds elapsed in this step, the particle, its emitter and the emitter's random generator.
+     * @param _options the seconds elapsed in this step, the particle, its emitter and the playback's shared random
+     * generator: what is drawn from it repeats only with the same sequence of steps and depends on which other
+     * particles drew before, but it never changes the birth values of any particle.
      */
     public onUpdate(_options: ParameterUpdateOptions) {}
 

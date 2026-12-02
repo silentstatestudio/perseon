@@ -22,8 +22,8 @@ export const PI_2 = 2 * Math.PI
 
 export const DAMPING_CONFIG = {
     // Internal scale applied once to user damping at setter time (not in the hot loop).
-    // Tuned so user-facing damping ~0.5 yields moderate fluid drag with the exponential
-    // integration; without this, useful slider values would sit below 0.05.
+    // Tuned so user-facing damping ~0.5 yields moderate fluid drag with the quadratic
+    // drag law; without this, useful slider values would sit below 0.05.
     coefficientScale: 0.02,
     // Speed (pixels/sec) below which damping is skipped — fluid drag is physically
     // negligible at very low velocities, and skipping avoids accumulating denormals.
@@ -374,6 +374,27 @@ export const MODULATOR_DOMAINS = defineNumericDomains({
     // Phase is a fraction of one cycle, so a full turn is [0, 1].
     phase: COMMON_NUMERIC_DOMAINS.normalizedPrecise,
 })
+
+/**
+ * The fields that are counts of whole things, by the key of their domain: a
+ * file gives each of them a whole number (a fixed value, the bounds of a
+ * Range, the values of a List; a Linked one is worked out while it plays), and
+ * a Range of one of them draws a whole number. The `decimals: 0` of the other
+ * domains is a hint for an authoring tool, not this rule.
+ *
+ * @internal
+ */
+export const WHOLE_NUMBER_FIELDS: ReadonlySet<string> = new Set([
+    'spawnCount',
+    'ensureAliveCount',
+    'repeat',
+    'maxAlive',
+    'initialPoolSize',
+    'maxUpdateRate',
+    'warmUpMaxTicks',
+    'animationFPS',
+    'startFrame',
+])
 
 /**
  * Domains of a sprite animation: `animationFPS` (a positive integer) and `startFrame`,

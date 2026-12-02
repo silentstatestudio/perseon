@@ -147,5 +147,10 @@ Exhaust born about 60 pixels above the play point and pointing down (velocity an
 whole effect by turning every `kinetics.velocity.angle` by the same amount, or play it inside a rotated
 container of the game. A short, dense core and longer, wider haze give the depth.
 
+As the exhaust of a ship that moves, play it once in the world (not under the ship) and, every frame,
+call `exhaust.transform.traceTo(ship.x, ship.y)`: the particles born during the frame are spread along the
+way, so the trail stays continuous however fast the ship goes. To jump it somewhere with no trail in
+between (a respawn, a portal), call `exhaust.transform.set(x, y)` instead.
+
 Textures: `graphic.circle|80|1|0|100`, `graphic.line|64|0|10|60`, `graphic.circle|48|1|0|100`,
 `graphic.line|16|0|2|20`.

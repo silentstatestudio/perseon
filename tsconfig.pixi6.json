@@ -1,0 +1,36 @@
+{
+    // Typechecks against PixiJS 6.5 the Pixi 6 folder and the files of the Pixi 7 adapter it shares,
+    // which therefore must not reach `Assets` (PixiJS 6 has none), not even through an import.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "declaration": false,
+        "declarationMap": false,
+        "sourceMap": false,
+        "rootDir": "src",
+        // `@pixi/*` too: the declarations of some PixiJS 6 packages import a sibling they do not depend
+        // on (`@pixi/accessibility` names `@pixi/math`), which otherwise resolves to whichever PixiJS 6
+        // pnpm hoisted, and with two of them installed that mixes the types of 6.5.0 and 6.5.10. Two
+        // places, tried in order: pnpm's store is next to this file when this folder is a repository of
+        // its own, and one folder up inside a workspace. A path through the `pixi-v6` link would not
+        // do: TypeScript resolves the `..` in it before following the link.
+        "paths": {
+            "pixi.js": ["./node_modules/pixi-v6"],
+            "@pixi/*": [
+                "./node_modules/.pnpm/pixi.js@6.5.10/node_modules/@pixi/*",
+                "../node_modules/.pnpm/pixi.js@6.5.10/node_modules/@pixi/*"
+            ]
+        }
+    },
+    "include": [
+        "src/pixi-v6",
+        "src/pixi-v7/PixiV7ParticleGroup.ts",
+        "src/pixi-v7/PixiV7RenderNode.ts",
+        "src/pixi-v7/PixiV7TickerAdapter.ts",
+        "src/pixi-v7/PixiV7RendererCapabilities.ts",
+        "src/pixi-v7/PixiSpriteRenderer.ts",
+        "src/pixi-v7/perseonOptions.ts",
+        "src/pixi-v7/spritesheetData.ts",
+        "src/pixi-v7/parseInOneTurn.ts"
+    ]
+}

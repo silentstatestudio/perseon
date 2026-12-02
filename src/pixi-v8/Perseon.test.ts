@@ -103,8 +103,9 @@ describe('Perseon is the integration: one renderer, one frame callback', () => {
             explosion.play({ parent: world })
         })
 
-        // Three frames: spawn, live, die — and the end fires on the third.
-        pump(ticker, 3)
+        // Two frames of 100 ms: the burst is born in the first, with the frame as its age, and its 0.2 s run out
+        // in the second, where the end fires.
+        pump(ticker, 2)
 
         // The pool had it back and handed it straight out again.
         expect(chained).toBe(1)

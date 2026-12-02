@@ -5,8 +5,10 @@ import { describe, expect, test } from 'vitest'
  * The README and `readme.acceptance.test.ts` cannot drift apart.
  *
  * The acceptance test runs the code of the README: each fragment sits between a `// ── README ──` and a
- * `// ── end ──` line, with the names it assumes declared above it. This test reads both files and checks
- * that every code block of the README is one of those fragments, and every fragment one of those blocks.
+ * `// ── end ──` line, with the names it assumes declared above it. The section on the DOM entry is run by
+ * `src/dom/readme.test.ts` instead, because it needs the page of jsdom, and is read here with the first. This test
+ * reads the README and those files and checks that every code block of the README is one of those fragments, and
+ * every fragment one of those blocks.
  *
  * What is compared is each side **normalized**, and nothing else is forgiven:
  * 1. `import` statements are dropped (the test imports at the top of the file). What they import is checked
@@ -29,9 +31,10 @@ import { describe, expect, test } from 'vitest'
 
 const README = new URL('../../README.md', import.meta.url)
 const ACCEPTANCE = new URL('./readme.acceptance.test.ts', import.meta.url)
+const DOM_ACCEPTANCE = new URL('../dom/readme.test.ts', import.meta.url)
 
 /** The blocks the README deliberately does not run. */
-const NOT_TESTED = 4
+const NOT_TESTED = 6
 
 const NOT_TESTED_MARK = /^<!-- readme-sync: not-tested \((.+)\) -->$/
 const CODE_LANGUAGES = new Set(['ts', 'js'])
@@ -43,6 +46,8 @@ interface Block {
     /** Line of the README (or the test) where the code starts, from 1. */
     line: number
     lines: string[]
+    /** The test file the fragment is in. */
+    file?: string
 }
 
 interface ReadmeBlock extends Block {
@@ -75,7 +80,7 @@ const fencedBlocks = (lines: string[]): ReadmeBlock[] => {
 }
 
 /** Every fragment of the acceptance test, between its marks. */
-const fragments = (lines: string[]): Block[] => {
+const fragments = (lines: string[], file: string): Block[] => {
     const found: Block[] = []
     let start: number | undefined
     lines.forEach((line, index) => {
@@ -84,7 +89,7 @@ const fragments = (lines: string[]): Block[] => {
             start = index
         } else if (FRAGMENT_END.test(line)) {
             if (start === undefined) throw new Error(`acceptance:${index + 1}: an end mark with no fragment open`)
-            found.push({ line: start + 2, lines: lines.slice(start + 1, index) })
+            found.push({ line: start + 2, lines: lines.slice(start + 1, index), file })
             start = undefined
         }
     })
@@ -189,7 +194,7 @@ const nearest = (block: string[], pieces: Block[], normalized: string[][]) => {
     let common = 0
     while (common < Math.min(piece.length, block.length) && piece[common] === block[common]) common++
     return (
-        `nearest fragment at readme.acceptance.test.ts:${pieces[best.at].line}, which parts at its line ${common + 1}:\n` +
+        `nearest fragment at ${pieces[best.at].file}:${pieces[best.at].line}, which parts at its line ${common + 1}:\n` +
         `  README: ${block[common] ?? '(block ends)'}\n` +
         `  test:   ${piece[common] ?? '(fragment ends)'}`
     )
@@ -231,8 +236,11 @@ describe('the normalization', () => {
 
 describe('README.md and readme.acceptance.test.ts', () => {
     const readme = fencedBlocks(linesOf(README))
-    const acceptanceLines = linesOf(ACCEPTANCE)
-    const pieces = fragments(acceptanceLines)
+    const acceptanceLines = [...linesOf(ACCEPTANCE), ...linesOf(DOM_ACCEPTANCE)]
+    const pieces = [
+        ...fragments(linesOf(ACCEPTANCE), 'readme.acceptance.test.ts'),
+        ...fragments(linesOf(DOM_ACCEPTANCE), 'dom/readme.test.ts'),
+    ]
     const normalizedPieces = pieces.map((piece) => normalize(piece.lines))
     const code = readme.filter((block) => CODE_LANGUAGES.has(block.language) && block.notTested === undefined)
 
@@ -260,9 +268,9 @@ describe('README.md and readme.acceptance.test.ts', () => {
             else unmatched.push(`README.md:${block.line}: ${nearest(normalized, pieces, normalizedPieces)}`)
         }
         expect(unmatched, 'a README block the acceptance test does not run as it is written').toEqual([])
-        const orphans = pieces.filter((_, index) => !used.has(index)).map((piece) => piece.line)
+        const orphans = pieces.filter((_, index) => !used.has(index))
         expect(
-            orphans.map((line) => `readme.acceptance.test.ts:${line}`),
+            orphans.map((piece) => `${piece.file}:${piece.line}`),
             'a fragment no README block has',
         ).toEqual([])
     })

@@ -4,13 +4,28 @@ import type {
     ParameterLinkRelation,
     EmitterOptions,
     RandomListSlotAllocator,
+    RandomValueRange,
     SpawnNumber,
 } from '../../types'
 import { groupEmitterEventNamesByTrigger } from '../../events'
 import { ParameterTypeChecker } from '../ParameterTypeChecker'
+import { nearestWhole, wholeRangeSampler } from '../customValues'
+import { WHOLE_NUMBER_FIELDS } from '../parametersDefinitions'
 import { compileNonLinkedSpawnNumber, compileScopeLinkedParameter } from './modifiers'
 import { NO_SOURCES, type LinkedSources } from '../sourceAccessors'
 import type { EmitterNumberField } from '../../simulation/Emitter'
+
+/**
+ * The draw of a Range of a field that counts whole things (`WHOLE_NUMBER_FIELDS`): a whole number, uniform
+ * from `min` to `max` both included, or shaped by its `distribution` (`wholeRangeSampler`, as a `'discrete'`
+ * parameter draws). It asks the generator for what the continuous draw asks: one number, or none when the
+ * bounds are the same. Its bounds are whole numbers: the load and `set` refuse any other. `undefined` for
+ * anything else.
+ */
+const wholeCountDraw = (name: EmitterNumberField, value: SpawnNumber) => {
+    if (!WHOLE_NUMBER_FIELDS.has(name) || !ParameterTypeChecker.isRandomValueRange(value)) return undefined
+    return wholeRangeSampler(value as RandomValueRange)
+}
 
 /**
  * Compile one emitter node into the stage it belongs to.
@@ -29,13 +44,18 @@ export function compileEmitterNumberParameter(
 ): void {
     if (ParameterTypeChecker.isParameterLinkRelation(value)) {
         const linkedParameterFunction = compileScopeLinkedParameter(value as ParameterLinkRelation, sources)
-        const evaluate = (options: EmitterSetterOptions) => {
-            options.emitter.writeValue(name, linkedParameterFunction(options.emitter))
-        }
+        // A Linked count gives the whole number nearest to what its curve gives: 18.3 is 18, 18.5 is 19.
+        const evaluate = WHOLE_NUMBER_FIELDS.has(name)
+            ? (options: EmitterSetterOptions) => {
+                  options.emitter.writeValue(name, nearestWhole(linkedParameterFunction(options.emitter)))
+              }
+            : (options: EmitterSetterOptions) => {
+                  options.emitter.writeValue(name, linkedParameterFunction(options.emitter))
+              }
         if (tick) setters.onUpdateSetters.push(evaluate)
         else setters[baseGroup].push(evaluate)
     } else {
-        const compiledValue = compileNonLinkedSpawnNumber(value, slots, name)
+        const compiledValue = wholeCountDraw(name, value) ?? compileNonLinkedSpawnNumber(value, slots, name)
         if (typeof compiledValue === 'function') {
             setters[baseGroup].push(({ emitter, rng, listState }) => {
                 emitter.writeValue(name, compiledValue(rng, listState))

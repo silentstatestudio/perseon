@@ -1132,16 +1132,16 @@ describe('Compiler: composition in rotation, scale and alpha', () => {
     })
 
     test('a uniform scale with a Linked or neutral base composes each axis over its own accumulator', () => {
-        // Per axis: 1 + v · 0.5 + 2 · dt² · 325 (semi-implicit, dt = 0.02 s): x 1.76 (v = 1), y 2.26 (v = 2).
+        // Per axis, exact for a constant acceleration, t = 0.5 s: 1 + v · t + ½ · 2 · t², x 1.75 (v = 1), y 2.25 (v = 2).
         const scale = (value: unknown) =>
             run({ scale: { value, velocity: { x: 1, y: 2 }, acceleration: { x: 2, y: 2 } } })
         const fixed = scale(1)
-        expect(fixed.scaleX).toBeCloseTo(1.76, 9)
-        expect(fixed.scaleY).toBeCloseTo(2.26, 9)
+        expect(fixed.scaleX).toBeCloseTo(1.75, 9)
+        expect(fixed.scaleY).toBeCloseTo(2.25, 9)
         for (const value of [linked(1), neutral(1)]) {
             const composed = scale(value)
-            expect(composed.scaleX).toBeCloseTo(1.76, 9)
-            expect(composed.scaleY).toBeCloseTo(2.26, 9)
+            expect(composed.scaleX).toBeCloseTo(1.75, 9)
+            expect(composed.scaleY).toBeCloseTo(2.25, 9)
         }
     })
 
@@ -1155,75 +1155,81 @@ describe('Compiler: composition in rotation, scale and alpha', () => {
             { x: neutral(1), y: linked(1) },
         ]) {
             const composed = scale(value)
-            expect(composed.scaleX).toBeCloseTo(1.76, 9)
-            expect(composed.scaleY).toBeCloseTo(2.26, 9)
+            expect(composed.scaleX).toBeCloseTo(1.75, 9)
+            expect(composed.scaleY).toBeCloseTo(2.25, 9)
         }
     })
 
     test('maxVelocity on a Linked rotation velocity corrects its accumulator, as it corrects a fixed one', () => {
-        // v starts at 4 over a cap of 2 and slows by 6/s: clamped to 2 on the first tick, the accumulator keeps
-        // -2, so v_k = 2 - 0.12 · (k - 1) and rotation = 1 + 0.02 · (50 - 0.12 · 300) = 1.28, v = -0.88.
-        // An accumulator left uncorrected would hold v at 2 until k = 17 (1.9064).
+        // v starts at 4 over a cap of 2 and slows by 6/s: the step starts under the cap, the accumulator keeps -2,
+        // and from there it is exact: rotation = 1 + 2 · 0.5 - ½ · 6 · 0.5² = 1.25, v = 2 - 6 · 0.5 = -1.
+        // An accumulator left uncorrected would hold v at 2 until t = 1/3 s (about 1.92).
         const rotation = (velocity: unknown) =>
             run({ rotation: { value: 1, velocity, acceleration: -6, maxVelocity: 2 } })
         for (const velocity of [4, linked(4)]) {
             const state = rotation(velocity)
-            expect(state.rotation).toBeCloseTo(1.28, 9)
-            expect(state.rotationVelocity).toBeCloseTo(-0.88, 9)
+            expect(state.rotation).toBeCloseTo(1.25, 9)
+            expect(state.rotationVelocity).toBeCloseTo(-1, 9)
         }
     })
 
     test('a Linked rotation velocity reaching its cap composes as the fixed one (H02)', () => {
-        // v_k = min(2 + 0.12 · k, 3): 1 + 0.02 · Σ_{k=1..8} (2 + 0.12 · k) + 17 · 3 · 0.02 = 2.4264.
+        // v = min(2 + 6 · t, 3) reaches the cap at t = 1/6 s, inside the 9th step. Exact up to t = 0.16:
+        // 2 · 0.16 + 3 · 0.16² = 0.3968; the 9th step, ½ · (2.96 + 3) · 0.02 = 0.0596; then 16 · 3 · 0.02 = 0.96:
+        // 1 + 0.3968 + 0.0596 + 0.96 = 2.4164.
         const rotation = (velocity: unknown) =>
             run({ rotation: { value: 1, velocity, acceleration: 6, maxVelocity: 3 } })
-        expect(rotation(2).rotation).toBeCloseTo(2.4264, 9)
-        expect(rotation(linked(2)).rotation).toBeCloseTo(2.4264, 9)
+        expect(rotation(2).rotation).toBeCloseTo(2.4164, 9)
+        expect(rotation(linked(2)).rotation).toBeCloseTo(2.4164, 9)
     })
 
     test('maxVelocity on a Linked alpha velocity corrects its accumulator', () => {
-        // v starts at 0.4 over a cap of 0.2 and slows by 0.6/s: v_k = 0.2 - 0.012 · (k - 1),
-        // alpha = 0.02 · (5 - 0.012 · 300) = 0.028 (0.09064 with the accumulator uncorrected).
+        // v starts at 0.4 over a cap of 0.2 and slows by 0.6/s: from 0.2, exact,
+        // alpha = 0.2 · 0.5 - ½ · 0.6 · 0.5² = 0.025 (about 0.09 with the accumulator uncorrected).
         const alpha = (velocity: unknown) =>
             run({ alpha: { value: 0, velocity, acceleration: -0.6, maxVelocity: 0.2 } })
-        expect(alpha(0.4).alpha).toBeCloseTo(0.028, 9)
-        expect(alpha(linked(0.4)).alpha).toBeCloseTo(0.028, 9)
+        expect(alpha(0.4).alpha).toBeCloseTo(0.025, 9)
+        expect(alpha(linked(0.4)).alpha).toBeCloseTo(0.025, 9)
     })
 
     test('maxVelocity on a uniform Linked scale velocity corrects the accumulator of each axis', () => {
-        // x as the rotation above: 1.28. y slows by 3/s: v_k = 2 - 0.06 · (k - 1), 1 + 0.02 · 32 = 1.64
+        // x as the rotation above: 1.25. y slows by 3/s from the cap: 1 + 2 · 0.5 - ½ · 3 · 0.5² = 1.625
         // (2 with the accumulator uncorrected).
         const scale = (velocity: unknown) =>
             run({ scale: { value: 1, velocity, acceleration: { x: -6, y: -3 }, maxVelocity: 2 } })
         for (const velocity of [4, linked(4), { x: linked(4), y: 4 }]) {
             const state = scale(velocity)
-            expect(state.scaleX).toBeCloseTo(1.28, 9)
-            expect(state.scaleY).toBeCloseTo(1.64, 9)
+            expect(state.scaleX).toBeCloseTo(1.25, 9)
+            expect(state.scaleY).toBeCloseTo(1.625, 9)
         }
     })
 
     test('a Linked alpha held at 1 by its domain corrects its accumulator, as a fixed one', () => {
-        // v_k = 0.2 - 0.02 · k: alpha stays at 1 while v > 0 and falls from k = 10:
-        // 1 + 0.02 · Σ_{k=10..25} (0.2 - 0.02 · k) = 1 - 0.048 = 0.952 (0.97 with the accumulator uncorrected).
+        // v = 0.2 - t: alpha stays at 1 while v > 0, up to t = 0.2 s (a step boundary), and then falls by
+        // ∫ (t - 0.2) dt over [0.2, 0.5]: 1 - 0.3² / 2 = 0.955 (1 + 0.2 · 0.5 - 0.5² / 2 = 0.975 with the
+        // accumulator uncorrected).
         const alpha = (value: unknown) => run({ alpha: { value, velocity: 0.2, acceleration: -1 } })
-        expect(alpha(1).alpha).toBeCloseTo(0.952, 9)
-        expect(alpha(linked(1)).alpha).toBeCloseTo(0.952, 9)
+        expect(alpha(1).alpha).toBeCloseTo(0.955, 9)
+        expect(alpha(linked(1)).alpha).toBeCloseTo(0.955, 9)
     })
 
     test('a Linked scale held at 0 by its domain corrects its accumulator, as a fixed one', () => {
-        // v_k = -2 + 0.16 · k: the scale reaches 0 before k = 12 and stays there while v <= 0, then
-        // 0.02 · Σ_{k=13..25} (-2 + 0.16 · k) = 0.02 · 13.52 = 0.2704 (0.24 with the accumulator uncorrected).
+        // v_k = -2 + 0.16 · k at the end of step k, and step k adds ½ · (v_{k-1} + v_k) · 0.02 = (0.16 · k - 2.08) · 0.02:
+        // the scale reaches 0 at k = 7 and stays there while that is not positive (k <= 13), then
+        // 0.02 · Σ_{k=14..25} (0.16 · k - 2.08) = 0.02 · 12.48 = 0.2496 (0.2 - 2 · 0.5 + 4 · 0.5² = 0.2 with the
+        // accumulator uncorrected).
         const scale = (value: unknown) => run({ scale: { value, velocity: -2, acceleration: 8 } })
         for (const value of [0.2, linked(0.2), { x: linked(0.2), y: linked(0.2) }]) {
             const state = scale(value)
-            expect(state.scaleX).toBeCloseTo(0.2704, 9)
-            expect(state.scaleY).toBeCloseTo(0.2704, 9)
+            expect(state.scaleX).toBeCloseTo(0.2496, 9)
+            expect(state.scaleY).toBeCloseTo(0.2496, 9)
         }
     })
 
     test('the levels under a Linked value are drawn at birth in order: value, velocity, acceleration, maxVelocity', () => {
         // A Linked value draws nothing: the levels below draw exactly what they draw under a fixed one
-        // (seed 7: velocity 1.946731, then acceleration 3.061545; maxVelocity is a plain number).
+        // (seed 7: velocity 1.285751, then acceleration 3.862081; maxVelocity is a plain number).
+        // The figures are the draws of the particle's own generator, seeded from the emitter's seed and the birth number.
         const drawn = (value: unknown) => {
             const draws: number[] = []
             const emitter = createEmitter({
@@ -1251,7 +1257,7 @@ describe('Compiler: composition in rotation, scale and alpha', () => {
         }
         const fixed = drawn(0)
         expect(drawn(linked(0))).toEqual(fixed)
-        expect(fixed.map((value) => Number(value.toFixed(6)))).toEqual([1.946731, 3.061545, 5])
+        expect(fixed.map((value) => Number(value.toFixed(6)))).toEqual([1.285751, 3.862081, 5])
     })
 })
 
@@ -1303,7 +1309,7 @@ describe('Compiler: composition in kinetics', () => {
     })
 
     test('a Linked or neutral-stack magnitude accumulates gravity as the fixed one (LA)', () => {
-        // Semi-implicit, dt = 0.02 s, k = 1..25: vy = 500 · 0.02 · 25 = 250, y = 500 · dt² · 325 = 65.
+        // Constant gravity integrates exactly, dt = 0.02 s, t = 0.5 s: vy = 500 · t = 250, y = ½ · 500 · t² = 62.5.
         for (const magnitude of [100, linked(100), neutral(100)]) {
             const state = run(
                 { kinetics: { velocity: { angle: 0, magnitude } }, externalForces: { gravityFactor: 1 } },
@@ -1312,18 +1318,19 @@ describe('Compiler: composition in kinetics', () => {
             expect(state.vx).toBeCloseTo(100, 9)
             expect(state.x).toBeCloseTo(50, 9)
             expect(state.vy).toBeCloseTo(250, 9)
-            expect(state.y).toBeCloseTo(65, 9)
+            expect(state.y).toBeCloseTo(62.5, 9)
         }
     })
 
     test('a Linked magnitude composes kinetics.acceleration over its base', () => {
-        // base 100 + 8 · k: vx = 300, x = 0.02 · (2500 + 8 · 325) = 102 (as with a fixed 100).
+        // Exact for a constant acceleration, t = 0.5 s: vx = 100 + 400 · t = 300, x = 100 · t + ½ · 400 · t² = 100
+        // (as with a fixed 100).
         for (const magnitude of [100, linked(100), neutral(100)]) {
             const state = run({
                 kinetics: { velocity: { angle: 0, magnitude }, acceleration: { angle: 0, magnitude: 400 } },
             })
             expect(state.vx).toBeCloseTo(300, 9)
-            expect(state.x).toBeCloseTo(102, 9)
+            expect(state.x).toBeCloseTo(100, 9)
         }
     })
 
@@ -1333,9 +1340,10 @@ describe('Compiler: composition in kinetics', () => {
         for (const particle of [factors, { ...factors, kinetics: { position: { x: 0, y: 0 } } }]) {
             const state = run(particle, forces)
             expect(state.vy).toBeCloseTo(250, 9)
-            expect(state.y).toBeCloseTo(65, 9)
+            // Exact for constant forces, t = 0.5 s: y = ½ · 500 · t² = 62.5, x = ½ · 100 · t² = 12.5.
+            expect(state.y).toBeCloseTo(62.5, 9)
             expect(state.vx).toBeCloseTo(50, 9)
-            expect(state.x).toBeCloseTo(13, 9)
+            expect(state.x).toBeCloseTo(12.5, 9)
         }
     })
 
@@ -1345,7 +1353,8 @@ describe('Compiler: composition in kinetics', () => {
     })
 
     test('maxVelocity holds against gravity on every tick, whichever way the velocity is declared', () => {
-        // vy_k = min(10 · k, 100) (a → v, clamp, v → x): y = 0.02 · (550 + 15 · 100) = 41.
+        // vy_k = min(10 · k, 100), and each step advances by the mean of its start and end velocity: ticks 1..10
+        // add 10 · k - 5 and ticks 11..25 add 100, so y = 0.02 · (500 + 1500) = 40.
         for (const magnitude of [0, linked(0), neutral(0)]) {
             const state = run(
                 {
@@ -1356,7 +1365,7 @@ describe('Compiler: composition in kinetics', () => {
             )
             expect(Math.max(...state.speeds)).toBeLessThanOrEqual(100 + 1e-9)
             expect(state.vy).toBeCloseTo(100, 9)
-            expect(state.y).toBeCloseTo(41, 9)
+            expect(state.y).toBeCloseTo(40, 9)
         }
     })
 

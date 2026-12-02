@@ -1,0 +1,15 @@
+{
+    // Typechecks the one test that says real Phaser objects fit the adapter's own interfaces, against
+    // Phaser 3.90: `tsc --noEmit` compiles the whole of `src` against Phaser 4, whose typings and those
+    // of Phaser 3 cannot share a program.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "declaration": false,
+        "declarationMap": false,
+        "sourceMap": false,
+        "rootDir": "src",
+        "paths": { "phaser": ["./node_modules/phaser-v3"] }
+    },
+    "include": ["src/phaser/phaserTypes.test.ts"]
+}

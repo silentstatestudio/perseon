@@ -13,8 +13,9 @@ import { pointForceFactorNode, requireSlot, type ProgramLayout } from '../progra
 import {
     compileLinkedParameter,
     compileModulatedNumber,
-    compileNonLinkedSpawnNumber,
+    compileSpawnDraw,
     resolveModulated,
+    spawnToSlot,
 } from './modifiers'
 
 /**
@@ -22,7 +23,8 @@ import {
  * collapses to a baked `sign`, and the falloff branch is selected here once
  * so `apply` carries no per-tick `if mode` / `if falloff` — only the
  * intrinsic vector math plus the zero-distance and radius-cutoff guards. The
- * contribution is integrated like gravity/wind (`× elapsedSec`).
+ * contribution is one impulse (`× elapsedSec`), applied whole at the start of
+ * the step.
  */
 export function compilePointForce(force: PointForceConfig): CompiledPointForce {
     const fx = force.position.x
@@ -91,38 +93,36 @@ export function compilePointForceFactor(
         const compiled = compileModulatedNumber(base, modifiers, node, setters)
         const evaluate = compiled.evaluate
         if (compiled.spawn) onSpawnSetters.push(compiled.spawn)
-        liveSetters.set(node, (p, _dt, ctx) => {
+        liveSetters.set(node, (p, ctx) => {
             p['mem'][slot] = evaluate(p, ctx)
         })
     } else if (ParameterTypeChecker.isParameterLinkRelation(base)) {
         const linkedFunc = compileLinkedParameter(base as ParameterLinkRelation, setters.sources)
-        liveSetters.set(node, (p, _dt, ctx) => {
+        liveSetters.set(node, (p, ctx) => {
             p['mem'][slot] = linkedFunc(p, ctx)
         })
     } else {
-        const compiledValue = compileNonLinkedSpawnNumber(base, setters, node)
-        onSpawnSetters.push((p, ctx) => {
-            p['mem'][slot] = typeof compiledValue === 'function' ? compiledValue(ctx.rng, ctx.listState) : compiledValue
-        })
+        onSpawnSetters.push(spawnToSlot(compileSpawnDraw(base, setters, node), slot))
     }
 }
 
 /**
- * The forces step of the kinetics integration (`a → v`
- * with the forces): the layer's point forces, each scaled by its factor, then
- * the playback's uniform forces (`ParticleItem.updateEnvironment`, from
- * `ctx.env`). Writes the velocity fields; a composed velocity takes what they
- * add into its accumulator.
+ * The point-force step of the kinetics integration: the layer's point forces,
+ * each scaled by its factor, as one impulse on the velocity, whole, at the
+ * start of the step. The kinetics then add the continuous forces
+ * (`ParticleItem.updateEnvironment`) on the velocity this step leaves. A
+ * composed velocity takes what the impulse adds into its accumulator.
  *
  * @param pointForceIndexOf the index of each point force id in the playback's
  * table (see `pointForceIndexer`); a factor of a force it does not know is
  * never applied.
+ * @returns `null` when no point force can reach the particle.
  */
 export function compileForces(
     layer: ParticleLayerOptions,
     pointForceIndexOf: (id: string) => number,
     layout: ProgramLayout,
-): ParticleUpdateOp {
+): ParticleUpdateOp | null {
     const indices: number[] = []
     const slots: number[] = []
     for (const forceId of Object.keys(layer.externalForces?.pointForceFactors ?? {})) {
@@ -132,9 +132,10 @@ export function compileForces(
         slots.push(requireSlot(layout, pointForceFactorNode(forceId), 'pointForceFactor'))
     }
 
-    if (indices.length === 0) return (p, dt, ctx) => p.updateEnvironment(dt, ctx.env)
+    if (indices.length === 0) return null
     const count = indices.length
-    return (p, dt, ctx) => {
+    return (p, ctx) => {
+        const dt = ctx.elapsedSec
         // The table is live: a removed force leaves `undefined`. A factor of
         // 0 — declared so, or cleared by the force's removal — skips it.
         for (let i = 0; i < count; i++) {
@@ -144,7 +145,6 @@ export function compileForces(
             if (!factor) continue
             compiledForce.apply(p, factor, dt)
         }
-        p.updateEnvironment(dt, ctx.env)
     }
 }
 

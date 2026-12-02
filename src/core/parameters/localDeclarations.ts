@@ -1,4 +1,5 @@
 import { ParameterCompiler } from './ParameterCompiler'
+import { customNumberSettler, customValueBoundsOf, wholeRangeSampler } from './customValues'
 import { buildStoreLayout, ParameterStore, type StoreLayout } from './ParameterStore'
 import { ParameterTypeChecker } from './ParameterTypeChecker'
 import { assertLocalScopes, assertNoGlobalParameterCycles } from './parameterValidation'
@@ -16,6 +17,7 @@ import type {
     ParticleLayerOptions,
     RandomListState,
     RandomValueList,
+    RandomValueRange,
 } from '../types'
 
 /** The emitters and layers that read one local, in declaration order. */
@@ -164,13 +166,28 @@ export interface LocalDeclarations extends LocalSlots {
  */
 export const compileLocal = (local: CustomParameterOption, sources: LinkedSources): CompiledLocal => {
     const value = ParameterCompiler.compileGlobalParameterValue(local.value, undefined, sources)
+    const linked = value.linkedSampler as CompiledLocal['linked']
+    // A `'discrete'` or `'label'` local holds whole numbers: what its strategy computes is settled, chosen here
+    // once. A `'continuous'` one keeps the compiled functions as they are.
+    const settle = customNumberSettler(customValueBoundsOf(local))
+    let draw = value.draw
+    if (settle !== null && draw !== null) {
+        if (ParameterTypeChecker.isRandomValueRange(local.value)) {
+            // Uniform over its whole numbers, with the same reads of the RNG as the continuous draw.
+            const whole = wholeRangeSampler(local.value as RandomValueRange)
+            draw = (rng) => settle(whole(rng))
+        } else {
+            const drawn = draw
+            draw = (rng, state) => settle(drawn(rng, state))
+        }
+    }
     return {
         id: local.id,
         type: local.type,
-        fixed: value.initialValue,
-        draw: value.draw,
+        fixed: settle === null ? value.initialValue : settle(value.initialValue),
+        draw,
         keepsListState: ParameterTypeChecker.isRandomValueList(local.value),
-        linked: value.linkedSampler as CompiledLocal['linked'],
+        linked: settle === null || linked === null ? linked : (scope, own) => settle(linked(scope, own)),
     }
 }
 
