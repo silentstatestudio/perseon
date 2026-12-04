@@ -7,6 +7,20 @@ caveat that a minor bump may still break, until `1.0.0` says otherwise. The
 first entry, 0.1.0, had nothing to compare with, so instead of `Added` or
 `Changed` it describes the package, grouped by area.
 
+## [0.3.1] - 2026-12-04
+
+Only the agent skill changes. The code of the engine is the same as in 0.3.0.
+
+### Changed
+
+- **The agent skill ships twelve validated recipes.** Two are new, `waterfall` and
+  `fireworks`, and the ten existing ones are rebuilt from the revised templates of
+  Perseon Particle Studio.
+- The atlases a recipe downloads from `https://perseon.dev/examples/<recipe>/` are
+  now the ones of these recipes. The recipes of 0.3.0 name textures those atlases
+  no longer carry, so an agent working from the 0.3.0 skill should update to
+  this version.
+
 ## [0.3.0] - 2026-12-02
 
 This version rebuilds the update loop. **The format of the files does not change**:
@@ -671,6 +685,7 @@ is rather than what changed in it. The [README](README.md) has the full guide.
 
 See "Known limits" in the [README](README.md).
 
+[0.3.1]: https://github.com/silentstatestudio/perseon/releases/tag/v0.3.1
 [0.3.0]: https://github.com/silentstatestudio/perseon/releases/tag/v0.3.0
 [0.2.0]: https://github.com/silentstatestudio/perseon/releases/tag/v0.2.0
 [0.1.1]: https://github.com/silentstatestudio/perseon/releases/tag/v0.1.1

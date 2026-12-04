@@ -1,6 +1,6 @@
 ---
 name: perseon
-description: Create, edit, debug and play 2D particle effects for Perseon Engine (the npm package @silentstatestudio/perseon) - the JSON animation files that Perseon Particle Studio exports (*.perseon-runtime.json, formatVersion 3) and the code that loads them into a PixiJS v6, v7 or v8 game, a Phaser 3 or 4 game, or a plain web page with no library (a canvas or page elements). Use it whenever the user asks for a particle effect (fire, smoke, sparks, rain, snow, explosions, magic, coins, confetti, thrusters, trails...) in a project that uses Perseon, asks to change how an existing effect looks or moves, has a Perseon file that fails to load or draws nothing, or wants to wire an effect into a game with PixiJS or Phaser, or into a web page with no library - even if they only say "make the fire bigger" or "add an explosion when the enemy dies". It explains what every parameter does on screen, gives ten validated starting recipes, and makes you check every file with the package's own validator before handing it over.
+description: Create, edit, debug and play 2D particle effects for Perseon Engine (the npm package @silentstatestudio/perseon) - the JSON animation files that Perseon Particle Studio exports (*.perseon-runtime.json, formatVersion 3) and the code that loads them into a PixiJS v6, v7 or v8 game, a Phaser 3 or 4 game, or a plain web page with no library (a canvas or page elements). Use it whenever the user asks for a particle effect (fire, smoke, sparks, rain, snow, explosions, magic, coins, confetti, thrusters, trails...) in a project that uses Perseon, asks to change how an existing effect looks or moves, has a Perseon file that fails to load or draws nothing, or wants to wire an effect into a game with PixiJS or Phaser, or into a web page with no library - even if they only say "make the fire bigger" or "add an explosion when the enemy dies". It explains what every parameter does on screen, gives twelve validated starting recipes, and makes you check every file with the package's own validator before handing it over.
 ---
 
 # Perseon effects
@@ -14,7 +14,7 @@ Read this file first. Then open what you need:
 | File | When |
 | --- | --- |
 | [references/recipes.md](references/recipes.md) | Choosing a starting point and knowing which numbers to turn for the usual variations |
-| [references/recipes/](references/recipes/) | The ten recipes themselves: complete, validated files |
+| [references/recipes/](references/recipes/) | The twelve recipes themselves: complete, validated files |
 | [references/format.md](references/format.md) | Every field, its type, its comment, the values of each enum, and the exact range of every number |
 
 ## The mental model
@@ -58,8 +58,8 @@ animation (the file)
   or an `alpha.value` linked to `lifeProgress`.
 - **Globals** (`globalParameters`) are values the game sets at run time with
   `perseon.setGlobalParameter(id, value)`: a number, rounded to a whole one for a `discrete` parameter, or
-  the name of one of its labels for a `label` one (the file stores the label's index); every recipe declares `Intensity`, `Speed` and `Size` and links
-  its rates and sizes to them. They are optional: keep the ones the file still links to, and remove a
+  the name of one of its labels for a `label` one (the file stores the label's index); most recipes declare `Intensity`, `Speed` and `Size` (a few declare their own instead, such as `Angle`, `Width` or `Gravity`) and link
+  their rates and sizes to them. They are optional: keep the ones the file still links to, and remove a
   global only together with every `sourceParameterId` that names it. **Locals** (`localParameters`) belong to the animation and are drawn per
   playback, per cycle or per particle (`sampleScope`).
 - **Regions** are named areas at the root (`regions`). A layer's `kill` names one by `kill.regionId` with
@@ -223,7 +223,7 @@ Draw order: emitters draw in the order they are listed, so put smoke before flam
 | Symptom or message | Cause | Fix |
 | --- | --- | --- |
 | `expected 3, the file declares 2`, or no `formatVersion` | An old file or a forgotten field | `"formatVersion": 3` at the root; a format 2 file needs its changes, starting with the next row |
-| `a layer names the region that kills its particles in kill` | A layer with the old `region` key | Replace it with `"kill": { "regionId": "Ground", "behavior": "inside" }` and declare `{ "id": "Ground", "area": {...} }` in the root `regions` |
+| `a layer names the region that kills its particles in kill` | A layer with the old `region` key | Replace it with `"kill": { "regionId": "Pool", "behavior": "inside" }` and declare `{ "id": "Pool", "area": {...} }` in the root `regions` |
 | `does not match any declared region` | `kill.regionId` names no region | Add the region at the root, or fix the id (ids are case-sensitive) |
 | `does not match any declared event` | A layer or emitter binds a name the root `events` does not list | Add the name to the root `events` |
 | `is out of bounds for domain [...]` | A number outside its range; often degrees where radians go, a rounded 6.2832, or an acceleration over 1000 | Convert to radians, write `6.2831`, or look the range up in [format.md](references/format.md#ranges) |
@@ -306,9 +306,9 @@ perseon.setGlobalParameter('Intensity', 1.5)
   id `coin.png` resolves, with no atlas.
 - Load the atlas **before** the effect first draws. Give each atlas its own cache key (the constructor's
   argument) when the game loads several (not on PixiJS v6, plain WebGL or the DOM entry, where atlases have no key; on Phaser, the constructor's second argument).
-- The recipes are laid out around their play point, as the editor's canvas is: the rain starts 420 pixels
-  above it and dies when it touches the top edge of its `Ground` region, 320 below (the region's center is
-  440 below), so play full-screen effects at the center of the screen.
+- The recipes are laid out around their play point, as the editor's canvas is: the rain starts up to 540
+  pixels above it and dies when it touches the top edge of one of its ground regions, 275 to 400 below, so
+  play full-screen effects at the center of the screen.
 - One-shot effects (explosions, bursts) are played at the point of impact each time; `play(...).finished`
   resolves when it ends.
 - A trail that follows something moving (an exhaust, a comet, a cursor) is played once in the world, and
@@ -329,11 +329,11 @@ perseon.setGlobalParameter('Intensity', 1.5)
 
 ## Index
 
-- [references/recipes.md](references/recipes.md): the ten recipes, what each is for, how to vary it, and
+- [references/recipes.md](references/recipes.md): the twelve recipes, what each is for, how to vary it, and
   the texture ids each one needs.
 - [references/recipes/](references/recipes/): `campfire`, `coinFountain`, `confettiBurst`,
-  `electricSpark`, `fireExplosion`, `magicAura`, `magicExplosion`, `rain`, `snow`, `thruster`
-  (`<name>.perseon-runtime.json`).
+  `electricSpark`, `fireExplosion`, `magicAura`, `magicExplosion`, `rain`, `snow`, `thruster`,
+  `waterfall`, `fireworks` (`<name>.perseon-runtime.json`).
 - [references/format.md](references/format.md): the generated reference of every field, range, option path
   and Linked source.
 - The package README: loading, textures and atlases, playbacks, customizing a live instance, events,

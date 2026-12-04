@@ -364,8 +364,8 @@ describe('the agent skill', () => {
         expect(text.split('\n').length).toBeLessThan(500)
     })
 
-    it('has the ten recipes, and the guide names each one', () => {
-        expect(recipeFiles).toHaveLength(10)
+    it('has the twelve recipes, and the guide names each one', () => {
+        expect(recipeFiles).toHaveLength(12)
         const recipes = read(RECIPES_FILE)
         for (const file of recipeFiles) {
             expect(recipes).toContain(`### ${recipeName(file)}`)

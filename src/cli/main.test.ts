@@ -435,8 +435,8 @@ describe('perseon validate, keys the format does not have', () => {
     const scenes = folder('../testSupport/scenes/')
     const recipes = folder('../../skills/perseon/references/recipes/')
 
-    it('finds the seven test scenes and the ten recipes of the skill', () => {
-        expect([scenes.length, recipes.length]).toEqual([7, 10])
+    it('finds the seven test scenes and the twelve recipes of the skill', () => {
+        expect([scenes.length, recipes.length]).toEqual([7, 12])
     })
 
     it.each([...scenes, ...recipes])('gives no warning for %s', async (_, text) => {

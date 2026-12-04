@@ -26,41 +26,28 @@
   "performance": {"maxUpdateRate":60,"warmUpMaxTicks":120},
   "emitters": [
     {
-      "id": "Electric Sparks",
+      "id": "Arc Glow",
       "emission": {
         "rate": {
           "sourceParameterId": "Intensity",
-          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":56}],"segmentBends":[0]}
+          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":4}],"segmentBends":[0]}
         }
       },
-      "capacity": {"maxAlive":60},
-      "initialState": {"simulateTime":0.6},
+      "capacity": {"maxAlive":6},
+      "initialState": {"simulateTime":1.5},
       "particles": {
-        "texture": "graphic.line|24|0|2|30",
-        "lifetime": {"min":0.25,"max":0.6},
+        "texture": "graphic.circle|256|1|0|100",
+        "lifetime": {"min":0.9,"max":1.4},
         "blendMode": "add",
-        "kinetics": {
-          "position": {"center":{"x":0,"y":0},"radius":14},
-          "velocity": {
-            "angle": {"min":0,"max":6.2831},
-            "magnitude": {
-              "base": {"min":280,"max":700},
-              "modifiers": [
-                {
-                  "source": {"type":"paramRef","sourceParameterId":"Speed"},
-                  "blend": "multiply",
-                  "strength": 1
-                }
-              ]
-            }
-          },
-          "acceleration": {"angle":1.5708,"magnitude":420}
-        },
+        "kinetics": {"position":{"center":{"x":0,"y":0},"radius":6}},
         "scale": {
           "value": {
             "base": {
               "sourceParameterId": "lifeProgress",
-              "transferFunction": {"points":[{"x":0,"y":1},{"x":1,"y":0.3}],"segmentBends":[0]}
+              "transferFunction": {
+                "points": [{"x":0,"y":0.8},{"x":1,"y":1.1}],
+                "segmentBends": [0]
+              }
             },
             "modifiers": [
               {
@@ -71,124 +58,37 @@
             ]
           }
         },
-        "rotation": {
-          "value": {
-            "sourceParameterId": "velocityAngle",
-            "transferFunction": {
-              "points": [{"x":-6.2831,"y":-6.2831},{"x":6.2831,"y":6.2831}],
-              "segmentBends": [0]
-            }
-          }
-        },
         "alpha": {
           "value": {
-            "sourceParameterId": "lifeProgress",
-            "transferFunction": {
-              "points": [{"x":0,"y":1},{"x":0.5,"y":0.7},{"x":0.95,"y":0.1},{"x":1,"y":0}],
-              "segmentBends": [0,0,0]
-            }
+            "base": {
+              "sourceParameterId": "lifeProgress",
+              "transferFunction": {
+                "points": [{"x":0,"y":0},{"x":0.3,"y":0.16},{"x":1,"y":0}],
+                "segmentBends": [0,0]
+              }
+            },
+            "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "timeSource": "timeElapsed",
+                    "frequency": 10,
+                    "amplitude": 0.3,
+                    "offset": 0.7,
+                    "phase": 0
+                  }
+                },
+                "blend": "multiply",
+                "strength": 1
+              }
+            ]
           }
         },
         "color": {
-          "value": {
-            "sourceParameterId": "lifeProgress",
-            "stops": [[0,16777215],[0.4,11985919],[1,4891647]]
-          }
+          "value": {"sourceParameterId":"lifeProgress","stops":[[0,4891647],[1,3890175]]}
         }
-      }
-    },
-    {
-      "id": "Random Flashes",
-      "emission": {
-        "count": {
-          "sourceParameterId": "Intensity",
-          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":6}],"segmentBends":[0]}
-        }
-      },
-      "capacity": {"maxAlive":30},
-      "playback": {"startDelay":0.3,"interval":{"min":0.5,"max":2.5},"repeat":1000000},
-      "particles": {
-        "selectionMode": "random",
-        "values": [
-          {
-            "value": {
-              "texture": "graphic.star|56|1|0|40",
-              "lifetime": {"min":0.18,"max":0.3},
-              "blendMode": "add",
-              "kinetics": {"position":{"center":{"x":0,"y":0},"radius":100}},
-              "scale": {
-                "value": {
-                  "base": {
-                    "sourceParameterId": "lifeProgress",
-                    "transferFunction": {
-                      "points": [{"x":0,"y":0.3},{"x":0.3,"y":1.3},{"x":0.85,"y":0}],
-                      "segmentBends": [0,0]
-                    }
-                  },
-                  "modifiers": [
-                    {
-                      "source": {"type":"paramRef","sourceParameterId":"Size"},
-                      "blend": "multiply",
-                      "strength": 1
-                    }
-                  ]
-                }
-              },
-              "alpha": {
-                "value": {
-                  "sourceParameterId": "lifeProgress",
-                  "transferFunction": {
-                    "points": [{"x":0,"y":1},{"x":0.6,"y":0.6},{"x":0.85,"y":0}],
-                    "segmentBends": [0,0]
-                  }
-                }
-              },
-              "color": {
-                "value": {"sourceParameterId":"lifeProgress","stops":[[0,16777215],[1,9425919]]}
-              }
-            },
-            "weight": 2
-          },
-          {
-            "value": {
-              "texture": "graphic.circle|64|1|0|100",
-              "lifetime": {"min":0.15,"max":0.28},
-              "blendMode": "add",
-              "kinetics": {"position":{"center":{"x":0,"y":0},"radius":70}},
-              "scale": {
-                "value": {
-                  "base": {
-                    "sourceParameterId": "lifeProgress",
-                    "transferFunction": {
-                      "points": [{"x":0,"y":0.5},{"x":0.3,"y":1.6},{"x":1,"y":0}],
-                      "segmentBends": [0,0]
-                    }
-                  },
-                  "modifiers": [
-                    {
-                      "source": {"type":"paramRef","sourceParameterId":"Size"},
-                      "blend": "multiply",
-                      "strength": 1
-                    }
-                  ]
-                }
-              },
-              "alpha": {
-                "value": {
-                  "sourceParameterId": "lifeProgress",
-                  "transferFunction": {
-                    "points": [{"x":0,"y":0.9},{"x":1,"y":0}],
-                    "segmentBends": [0]
-                  }
-                }
-              },
-              "color": {
-                "value": {"sourceParameterId":"lifeProgress","stops":[[0,14086399],[1,4891647]]}
-              }
-            },
-            "weight": 1
-          }
-        ]
       }
     },
     {
@@ -196,18 +96,37 @@
       "emission": {
         "rate": {
           "sourceParameterId": "Intensity",
-          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":12}],"segmentBends":[0]}
+          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":6}],"segmentBends":[0]}
         }
       },
-      "capacity": {"maxAlive":40},
+      "capacity": {"maxAlive":12},
       "initialState": {"simulateTime":1.8},
       "particles": {
         "texture": "graphic.circle|64|1|0|100",
-        "lifetime": {"min":1.5,"max":2.4},
+        "lifetime": {"min":1.5,"max":2.2},
         "kinetics": {
           "position": {"center":{"x":0,"y":0},"radius":20},
           "velocity": {
-            "angle": {"min":4.3633,"max":5.0615},
+            "angle": {
+              "base": {"min":4.3633,"max":5.0615},
+              "modifiers": [
+                {
+                  "source": {
+                    "type": "modulator",
+                    "modulator": {
+                      "shape": "noise",
+                      "timeSource": "timeElapsed",
+                      "frequency": 0.8,
+                      "amplitude": 0.2094,
+                      "offset": 0,
+                      "phase": 0
+                    }
+                  },
+                  "blend": "add",
+                  "strength": 1
+                }
+              ]
+            },
             "magnitude": {
               "base": {"min":20,"max":60},
               "modifiers": [
@@ -225,11 +144,26 @@
             "base": {
               "sourceParameterId": "lifeProgress",
               "transferFunction": {
-                "points": [{"x":0,"y":0.6},{"x":1,"y":2.2}],
+                "points": [{"x":0,"y":0.7},{"x":1,"y":2.4}],
                 "segmentBends": [0]
               }
             },
             "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "timeSource": "timeElapsed",
+                    "frequency": 0.05,
+                    "amplitude": 0.3,
+                    "offset": 1,
+                    "phase": 0
+                  }
+                },
+                "blend": "multiply",
+                "strength": 1
+              },
               {
                 "source": {"type":"paramRef","sourceParameterId":"Size"},
                 "blend": "multiply",
@@ -242,13 +176,552 @@
           "value": {
             "sourceParameterId": "lifeProgress",
             "transferFunction": {
-              "points": [{"x":0,"y":0},{"x":0.25,"y":0.3},{"x":1,"y":0}],
+              "points": [{"x":0,"y":0},{"x":0.25,"y":0.26},{"x":1,"y":0}],
               "segmentBends": [0,0]
             }
           }
         },
         "color": {
-          "value": {"sourceParameterId":"lifeProgress","stops":[[0,8227491],[1,3883602]]}
+          "value": {"sourceParameterId":"lifeProgress","stops":[[0,8359856],[1,3489104]]}
+        }
+      }
+    },
+    {
+      "id": "Crackle",
+      "emission": {
+        "count": {
+          "sourceParameterId": "Intensity",
+          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":6}],"segmentBends":[0]}
+        }
+      },
+      "capacity": {"maxAlive":16},
+      "playback": {"interval":{"min":0.03,"max":0.32},"repeat":1000000},
+      "particles": {
+        "selectionMode": "random",
+        "values": [
+          {
+            "value": {
+              "texture": "graphic.spark|26|1|0|10",
+              "lifetime": {"min":0.1,"max":0.22},
+              "blendMode": "add",
+              "kinetics": {
+                "position": {"center":{"x":0,"y":0},"radius":5},
+                "velocity": {
+                  "angle": {"min":0,"max":6.2831},
+                  "magnitude": {
+                    "base": {"min":900,"max":1800},
+                    "modifiers": [
+                      {
+                        "source": {
+                          "type": "modulator",
+                          "modulator": {
+                            "shape": "custom",
+                            "timeSource": "lifeProgress",
+                            "frequency": 1,
+                            "amplitude": 0.5,
+                            "offset": 0.5,
+                            "phase": 0,
+                            "curve": {
+                              "points": [
+                                {"x":0,"y":1},
+                                {"x":0.35,"y":0.45},
+                                {"x":0.7,"y":0.16},
+                                {"x":1,"y":0.08}
+                              ],
+                              "segmentBends": [0,0,0]
+                            }
+                          }
+                        },
+                        "blend": "multiply",
+                        "strength": 1
+                      },
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Speed"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "scale": {
+                "value": {
+                  "x": {
+                    "base": {
+                      "sourceParameterId": "velocityMagnitude",
+                      "transferFunction": {
+                        "points": [{"x":0,"y":0.2},{"x":1800,"y":3.4}],
+                        "segmentBends": [0]
+                      }
+                    },
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Size"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  },
+                  "y": {
+                    "base": {
+                      "sourceParameterId": "lifeProgress",
+                      "transferFunction": {
+                        "points": [{"x":0,"y":0.9},{"x":1,"y":0.5}],
+                        "segmentBends": [0]
+                      }
+                    },
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Size"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "rotation": {
+                "value": {
+                  "sourceParameterId": "velocityAngle",
+                  "transferFunction": {
+                    "points": [{"x":-6.2831,"y":-6.2831},{"x":6.2831,"y":6.2831}],
+                    "segmentBends": [0]
+                  }
+                }
+              },
+              "alpha": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "transferFunction": {
+                    "points": [{"x":0,"y":1},{"x":0.7,"y":0.8},{"x":1,"y":0}],
+                    "segmentBends": [0,0]
+                  }
+                }
+              },
+              "color": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "stops": [[0,16777215],[0.5,14217215],[1,9423103]]
+                }
+              }
+            },
+            "weight": 2
+          },
+          {
+            "value": {
+              "texture": "graphic.circle|5|1|0|30",
+              "lifetime": {"min":0.1,"max":0.22},
+              "blendMode": "add",
+              "kinetics": {
+                "position": {"center":{"x":0,"y":0},"radius":14},
+                "velocity": {
+                  "angle": {"min":0,"max":6.2831},
+                  "magnitude": {
+                    "base": {"min":80,"max":260},
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Speed"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "scale": {
+                "value": {
+                  "base": {
+                    "sourceParameterId": "lifeProgress",
+                    "transferFunction": {
+                      "points": [{"x":0,"y":1},{"x":1,"y":0.3}],
+                      "segmentBends": [0]
+                    }
+                  },
+                  "modifiers": [
+                    {
+                      "source": {"type":"paramRef","sourceParameterId":"Size"},
+                      "blend": "multiply",
+                      "strength": 1
+                    }
+                  ]
+                }
+              },
+              "alpha": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "transferFunction": {
+                    "points": [{"x":0,"y":1},{"x":1,"y":0}],
+                    "segmentBends": [0]
+                  }
+                }
+              },
+              "color": {
+                "value": {"sourceParameterId":"lifeProgress","stops":[[0,16777215],[1,9425919]]}
+              }
+            },
+            "weight": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "Electric Sparks",
+      "emission": {
+        "count": {
+          "sourceParameterId": "Intensity",
+          "transferFunction": {"points":[{"x":0,"y":0},{"x":2,"y":24}],"segmentBends":[0]}
+        }
+      },
+      "capacity": {"maxAlive":40},
+      "playback": {"interval":{"min":0.18,"max":1.1},"repeat":1000000},
+      "particles": {
+        "selectionMode": "ordered",
+        "values": [
+          {
+            "value": {
+              "texture": "graphic.circle|128|1|0|100",
+              "lifetime": {"min":0.04,"max":0.08},
+              "blendMode": "add",
+              "kinetics": {"position":{"center":{"x":0,"y":0},"radius":4}},
+              "scale": {
+                "value": {
+                  "base": {
+                    "sourceParameterId": "lifeProgress",
+                    "transferFunction": {
+                      "points": [{"x":0,"y":0.6},{"x":1,"y":1.1}],
+                      "segmentBends": [0]
+                    }
+                  },
+                  "modifiers": [
+                    {
+                      "source": {
+                        "type": "modulator",
+                        "modulator": {
+                          "shape": "noise",
+                          "timeSource": "timeElapsed",
+                          "frequency": 0.05,
+                          "amplitude": 0.4,
+                          "offset": 1,
+                          "phase": 0
+                        }
+                      },
+                      "blend": "multiply",
+                      "strength": 1
+                    },
+                    {
+                      "source": {"type":"paramRef","sourceParameterId":"Size"},
+                      "blend": "multiply",
+                      "strength": 1
+                    }
+                  ]
+                }
+              },
+              "alpha": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "transferFunction": {
+                    "points": [{"x":0,"y":0.32},{"x":1,"y":0}],
+                    "segmentBends": [0]
+                  }
+                }
+              },
+              "color": {
+                "value": {"sourceParameterId":"lifeProgress","stops":[[0,16777215],[1,8176895]]}
+              }
+            },
+            "weight": 1
+          },
+          {
+            "value": {
+              "texture": "graphic.spark|26|1|0|10",
+              "lifetime": {"min":0.1,"max":0.22},
+              "blendMode": "add",
+              "kinetics": {
+                "position": {"center":{"x":0,"y":0},"radius":5},
+                "velocity": {
+                  "angle": {"min":2.7925,"max":6.2831},
+                  "magnitude": {
+                    "base": {"min":900,"max":1800},
+                    "modifiers": [
+                      {
+                        "source": {
+                          "type": "modulator",
+                          "modulator": {
+                            "shape": "custom",
+                            "timeSource": "lifeProgress",
+                            "frequency": 1,
+                            "amplitude": 0.5,
+                            "offset": 0.5,
+                            "phase": 0,
+                            "curve": {
+                              "points": [
+                                {"x":0,"y":1},
+                                {"x":0.35,"y":0.45},
+                                {"x":0.7,"y":0.16},
+                                {"x":1,"y":0.08}
+                              ],
+                              "segmentBends": [0,0,0]
+                            }
+                          }
+                        },
+                        "blend": "multiply",
+                        "strength": 1
+                      },
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Speed"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "scale": {
+                "value": {
+                  "x": {
+                    "base": {
+                      "sourceParameterId": "velocityMagnitude",
+                      "transferFunction": {
+                        "points": [{"x":0,"y":0.2},{"x":1800,"y":3.4}],
+                        "segmentBends": [0]
+                      }
+                    },
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Size"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  },
+                  "y": {
+                    "base": {
+                      "sourceParameterId": "lifeProgress",
+                      "transferFunction": {
+                        "points": [{"x":0,"y":0.9},{"x":1,"y":0.5}],
+                        "segmentBends": [0]
+                      }
+                    },
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Size"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "rotation": {
+                "value": {
+                  "sourceParameterId": "velocityAngle",
+                  "transferFunction": {
+                    "points": [{"x":-6.2831,"y":-6.2831},{"x":6.2831,"y":6.2831}],
+                    "segmentBends": [0]
+                  }
+                }
+              },
+              "alpha": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "transferFunction": {
+                    "points": [{"x":0,"y":1},{"x":0.7,"y":0.8},{"x":1,"y":0}],
+                    "segmentBends": [0,0]
+                  }
+                }
+              },
+              "color": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "stops": [[0,16777215],[0.5,14217215],[1,9423103]]
+                }
+              }
+            },
+            "weight": 1
+          },
+          {
+            "value": {
+              "texture": "graphic.spark|18|1|0|15",
+              "lifetime": {"min":0.5,"max":0.95},
+              "blendMode": "add",
+              "kinetics": {
+                "position": {"center":{"x":0,"y":0},"radius":6},
+                "velocity": {
+                  "angle": {"min":3.4034,"max":6.0214},
+                  "magnitude": {
+                    "base": {"min":500,"max":1100},
+                    "modifiers": [
+                      {
+                        "source": {
+                          "type": "modulator",
+                          "modulator": {
+                            "shape": "custom",
+                            "timeSource": "lifeProgress",
+                            "frequency": 1,
+                            "amplitude": 0.5,
+                            "offset": 0.5,
+                            "phase": 0,
+                            "curve": {
+                              "points": [{"x":0,"y":1},{"x":0.4,"y":0.5},{"x":1,"y":0.3}],
+                              "segmentBends": [0,0]
+                            }
+                          }
+                        },
+                        "blend": "multiply",
+                        "strength": 1
+                      },
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Speed"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                },
+                "acceleration": {"angle":1.5708,"magnitude":1000}
+              },
+              "scale": {
+                "value": {
+                  "x": {
+                    "base": {
+                      "sourceParameterId": "velocityMagnitude",
+                      "transferFunction": {
+                        "points": [{"x":0,"y":0.5},{"x":1100,"y":2.8}],
+                        "segmentBends": [0]
+                      }
+                    },
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Size"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  },
+                  "y": {
+                    "base": {
+                      "sourceParameterId": "lifeProgress",
+                      "transferFunction": {
+                        "points": [{"x":0,"y":1},{"x":1,"y":0.55}],
+                        "segmentBends": [0]
+                      }
+                    },
+                    "modifiers": [
+                      {
+                        "source": {"type":"paramRef","sourceParameterId":"Size"},
+                        "blend": "multiply",
+                        "strength": 1
+                      }
+                    ]
+                  }
+                }
+              },
+              "rotation": {
+                "value": {
+                  "sourceParameterId": "velocityAngle",
+                  "transferFunction": {
+                    "points": [{"x":-6.2831,"y":-6.2831},{"x":6.2831,"y":6.2831}],
+                    "segmentBends": [0]
+                  }
+                }
+              },
+              "alpha": {
+                "value": {
+                  "base": {
+                    "sourceParameterId": "lifeProgress",
+                    "transferFunction": {
+                      "points": [{"x":0,"y":1},{"x":0.7,"y":0.85},{"x":1,"y":0}],
+                      "segmentBends": [0,0]
+                    }
+                  },
+                  "modifiers": [
+                    {
+                      "source": {
+                        "type": "modulator",
+                        "modulator": {
+                          "shape": "noise",
+                          "timeSource": "timeElapsed",
+                          "frequency": 14,
+                          "amplitude": 0.15,
+                          "offset": 0.85,
+                          "phase": 0
+                        }
+                      },
+                      "blend": "multiply",
+                      "strength": 1
+                    }
+                  ]
+                }
+              },
+              "color": {
+                "value": {
+                  "sourceParameterId": "lifeProgress",
+                  "stops": [
+                    [0,16777215],
+                    [0.15,14676479],
+                    [0.4,16767114],
+                    [0.75,16747050],
+                    [1,12730382]
+                  ]
+                }
+              }
+            },
+            "weight": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "Arc Core",
+      "emission": {"count":1},
+      "capacity": {"maxAlive":4},
+      "playback": {"interval":{"min":0.06,"max":0.4},"repeat":1000000},
+      "particles": {
+        "texture": "graphic.circle|34|1|0|100",
+        "lifetime": {"min":0.05,"max":0.12},
+        "blendMode": "add",
+        "kinetics": {"position":{"center":{"x":0,"y":0},"radius":4}},
+        "scale": {
+          "value": {
+            "base": {
+              "sourceParameterId": "lifeProgress",
+              "transferFunction": {
+                "points": [{"x":0,"y":0.5},{"x":0.3,"y":1},{"x":1,"y":0.4}],
+                "segmentBends": [0,0]
+              }
+            },
+            "modifiers": [
+              {
+                "source": {
+                  "type": "modulator",
+                  "modulator": {
+                    "shape": "noise",
+                    "timeSource": "timeElapsed",
+                    "frequency": 0.05,
+                    "amplitude": 0.5,
+                    "offset": 1,
+                    "phase": 0
+                  }
+                },
+                "blend": "multiply",
+                "strength": 1
+              },
+              {
+                "source": {"type":"paramRef","sourceParameterId":"Size"},
+                "blend": "multiply",
+                "strength": 1
+              }
+            ]
+          }
+        },
+        "alpha": {
+          "value": {
+            "sourceParameterId": "lifeProgress",
+            "transferFunction": {"points":[{"x":0,"y":0.9},{"x":1,"y":0}],"segmentBends":[0]}
+          }
+        },
+        "color": {
+          "value": {"sourceParameterId":"lifeProgress","stops":[[0,16777215],[1,10476799]]}
         }
       }
     }

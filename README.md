@@ -963,7 +963,7 @@ The package carries what an AI agent needs to write effects that load:
   It knows every field and rejects unknown ones; the ranges and the references between parts are the
   validator's.
 - **An agent skill**, in `skills/perseon/`: a guide to the format in terms of what each parameter does on
-  screen, the workflow (start from a recipe, validate, fix, repeat), ten validated recipes and a reference
+  screen, the workflow (start from a recipe, validate, fix, repeat), twelve validated recipes and a reference
   of every field and range. To give it to an agent that reads skills, copy
   `node_modules/@silentstatestudio/perseon/skills/perseon` into the agent's skills folder (for example
   `.claude/skills/perseon` in your project), or take the same folder from the source repository. Other
