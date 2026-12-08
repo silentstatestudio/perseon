@@ -1,5 +1,9 @@
 # Perseon Engine
 
+**[Website](https://perseon.dev)** · **[Documentation](https://perseon.dev/docs/)** · **[Perseon Particle Studio](https://studio.perseon.dev)**
+
+![Perseon: precise 2D particle authoring for artists, ready for PixiJS, Phaser, HTML5 Canvas and HTML DOM games. A particle effect glows beside the text.](https://perseon.dev/social/perseon-en.png)
+
 A particle engine for the web, written in TypeScript. It plays on PixiJS and
 Phaser, or with neither, in a plain `<canvas>` of any page, or as elements of
 the page itself. The simulation is renderer-agnostic; PixiJS v8, v7 and v6
@@ -17,7 +21,7 @@ as an element of the page, ship with it.
   one playback, before or while it runs, without touching the others.
 - **Renderer-agnostic core.** The engine knows nothing about PixiJS; adapters
   implement a small rendering interface.
-- **Authored in Perseon Particle Studio**, the editor, exported as plain JSON,
+- **Authored in [Perseon Particle Studio](https://studio.perseon.dev)**, the editor, exported as plain JSON,
   played by your game.
 
 ## Installation
